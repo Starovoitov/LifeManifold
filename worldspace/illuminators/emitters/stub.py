@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import numpy as np
 
 from worldspace.generators import RandomWorldGenerator
 from worldspace.illuminators.archive import GridArchive, new_elite_metadata
-from worldspace.illuminators.emitters.base import EmitterOutput
+from worldspace.illuminators.emitters.base import EmitterOutput, strip_seed
 from worldspace.illuminators.scheduler import EmitterKind, TargetBin
-from worldspace.specs.spec import CANONICAL_CELL_TYPES
 
 __all__ = ["StubCandidateEmitter"]
 
@@ -31,12 +28,7 @@ class StubCandidateEmitter:
         del target, archive
         generator = RandomWorldGenerator(grid_size=grid_size, steps=steps)
         draw_seed = int(rng.integers(0, 2**31))
-        spec = generator._make_world(seed=draw_seed)
-        spec = replace(
-            spec,
-            cell_types=CANONICAL_CELL_TYPES.copy(),
-            seed=0,
-        )
+        spec = strip_seed(generator._make_world(seed=draw_seed))
         metadata = new_elite_metadata(
             generated_by=emitter_kind,
             emitter_type=emitter_kind,
