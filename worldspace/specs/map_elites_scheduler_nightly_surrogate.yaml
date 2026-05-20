@@ -1,0 +1,75 @@
+schema_version: "1.2"
+# Second nightly phase: same budget as baseline, surrogate enabled for LLM prompt hints.
+iterations: 100000
+batch_size: 50
+grid_resolution: 50
+early_extinction_step: 200
+min_steps: 200
+
+batch_emitters:
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - random
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - genetic
+  - llm
+  - llm
+  - llm
+  - llm
+  - llm
+  - llm
+  - llm
+  - llm
+  - llm
+  - llm
+
+initial_random_candidates: 100
+
+genetic:
+  mutation_scale: 0.02
+
+llm:
+  enabled: false
+
+surrogate:
+  enabled: true
+  model_type: lightgbm
+  checkpoint: artifacts/surrogate/checkpoints/nightly.pkl
+  buffer_path: artifacts/surrogate/buffer_nightly.jsonl
+  stub_mean: 0.5
+  stub_uncertainty: 1.0

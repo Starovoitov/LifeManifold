@@ -1,6 +1,6 @@
 schema_version: "1.2"
-# Full production budget: iterations: 10000  (10_000 × 50 = 500_000 evaluations)
-iterations: 100
+# Nightly baseline phase: 100_000 × 50 = 5_000_000 evaluations
+iterations: 100000
 batch_size: 50
 grid_resolution: 50
 early_extinction_step: 200
@@ -71,6 +71,6 @@ surrogate:
   enabled: false
   model_type: lightgbm
   checkpoint: artifacts/surrogate/checkpoints/latest.pkl
-  buffer_path: artifacts/surrogate/buffer.jsonl
+  buffer_path: artifacts/surrogate/buffer_nightly.jsonl
   stub_mean: 0.5
   stub_uncertainty: 1.0
