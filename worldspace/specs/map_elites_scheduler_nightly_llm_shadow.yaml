@@ -1,5 +1,6 @@
 schema_version: "1.2"
 # Shadow acquisition for Q1 filter calibration (EXPERIMENT_PROTOCOL_Q1.md §4).
+# Pair with map_elites_scheduler_nightly_llm_shadow_hints.yaml (acquisition off).
 # Same thresholds as map_elites_scheduler_nightly_llm_filter.yaml but mode=shadow:
 # every candidate is evaluated; surrogate_archive records would_skip decisions.
 iterations: 650
