@@ -25,8 +25,7 @@ DEFAULT_ARCHIVE = (
 )
 DEFAULT_CHECKPOINT = ROOT / "artifacts/surrogate/checkpoints/nightly_v3_mc_d005.pkl"
 DEFAULT_SCHEDULER = (
-    ROOT
-    / "worldspace/specs/map_elites_scheduler_nightly_llm_hints_parent.yaml"
+    ROOT / "worldspace/specs/map_elites_scheduler_nightly_llm_hints_parent.yaml"
 )
 DEFAULT_GO_THRESHOLD = 0.02
 
@@ -116,7 +115,9 @@ def main() -> int:
     if payload["go"]:
         print("VERDICT: GO — parent vs surrogate fitness differs enough for pilot run.")
         return 0
-    print("VERDICT: NO-GO — parent vs surrogate fitness too similar; pilot run optional.")
+    print(
+        "VERDICT: NO-GO — parent vs surrogate fitness too similar; pilot run optional."
+    )
     return 1
 
 
