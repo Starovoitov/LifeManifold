@@ -100,14 +100,21 @@ def main() -> None:
         {
             "schema_version": "maze-llm-preflight-1.0",
             "prompt_version": emitter.prompt_version,
+            "max_retries": emitter.max_retries,
             "parse_gate_pass": float(parse_success_rate) >= 0.95,
+            "fallback_gate_pass": float(report["fallback_rate"]) <= 0.05,
             "distance_gate_pass": float(mean_tile_distance) > 0.0,
             "repair_gate_pass": float(repair_collapse_rate) < 0.10,
         }
     )
     report["all_gates_pass"] = all(
         report[key]
-        for key in ("parse_gate_pass", "distance_gate_pass", "repair_gate_pass")
+        for key in (
+            "parse_gate_pass",
+            "fallback_gate_pass",
+            "distance_gate_pass",
+            "repair_gate_pass",
+        )
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
