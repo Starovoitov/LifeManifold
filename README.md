@@ -98,6 +98,32 @@ uv run python scripts/confirmatory_descriptives.py artifacts/phase4/release \
   --allocation-figure artifacts/phase4/generator-allocation-anytime.pdf
 ```
 
+For the archive decomposition and resource accounting (tested on Python 3.12):
+
+```bash
+python3 -m pip install -r scripts/requirements-archive.txt
+release=artifacts/phase4/release
+python3 scripts/archive_diagnostics.py "$release" --output archive-diagnostics.json
+python3 scripts/_section8_bundle.py "$release" --output section8-reproduced.json
+```
+
+For search-only Sokoban repair and playability, install
+`scripts/requirements-sokoban-replay.txt` and supply the frozen grid from
+the Phase 4 snapshot. This replays and validates only the random
+initialization, then subtracts its exact counters. It does not call an LLM.
+
+```bash
+python3 -m pip install -r scripts/requirements-sokoban-replay.txt
+PYTHONPATH="$PWD" python3 scripts/archive_diagnostics.py "$release" \
+  --sokoban-edges artifacts/controlled_attribution/pcg/sokoban_v0_bin_edges_structural_counts.json \
+  --output archive-diagnostics.json
+```
+
+New local releases built with `python3 scripts/build_phase4_release.py --output /path/to/new-release`
+include these scripts and dependency files together under `analysis/`.
+The search-only replay still needs the LifeManifold source on `PYTHONPATH`
+and the frozen Sokoban grid.
+
 ## Documentation
 
 | Start here | |

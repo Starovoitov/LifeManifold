@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import sys
@@ -32,13 +33,22 @@ PROMPT_FILES = (
     "prompts/pcg_sokoban_llm_emitter_user.txt",
     "prompts/pcg_sokoban_llm_emitter_live_user.txt",
 )
+ANALYSIS_FILES = (
+    "confirmatory_descriptives.py",
+    "archive_diagnostics.py",
+    "_section8_bundle.py",
+    "requirements-archive.txt",
+    "requirements-sokoban-replay.txt",
+)
 FORBIDDEN = ("response_content", "sk-", "Bearer ", "api_key")
 
 
 def main() -> None:
     source = _ROOT / "artifacts" / "phase4"
-    dest = source / "release"
-    counts = build_release(source, dest, repo_root=_ROOT)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=source / "release")
+    args = parser.parse_args()
+    counts = build_release(source, args.output, repo_root=_ROOT)
     print(json.dumps(counts, sort_keys=True))
 
 
@@ -47,11 +57,16 @@ def build_release(source: Path, dest: Path, *, repo_root: Path) -> dict[str, int
     if dest.exists():
         raise FileExistsError(f"release directory already exists: {dest}")
     dest.mkdir(parents=True)
-    counts = {"runs": 0, "public_files": 0, "sanitized_calls": 0, "prompts": 0}
+    counts = {"runs": 0, "public_files": 0, "sanitized_calls": 0, "prompts": 0, "analysis_files": 0}
+
+    def is_source_file(path: Path) -> bool:
+        # A previous default release may coexist with the original snapshot.
+        return not (_is_inside(path, source / "release") or _is_inside(path, dest))
+
     summaries = [
         path
         for path in source.rglob("nightly_run_summary.json")
-        if not _is_inside(path, dest)
+        if is_source_file(path)
     ]
     for summary_path in summaries:
         run_dir = summary_path.parent
@@ -75,7 +90,7 @@ def build_release(source: Path, dest: Path, *, repo_root: Path) -> dict[str, int
         path
         for path in source.rglob("*")
         if path.is_file()
-        and not _is_inside(path, dest)
+        and is_source_file(path)
         and (
             path.name in STUDY_FILES
             or path.name.endswith("_inspection.json")
@@ -106,6 +121,9 @@ def build_release(source: Path, dest: Path, *, repo_root: Path) -> dict[str, int
         json.dumps(prompt_rows, indent=2) + "\n",
         encoding="utf-8",
     )
+    for name in ANALYSIS_FILES:
+        _copy_public(repo_root / "scripts" / name, dest / "analysis" / name)
+        counts["analysis_files"] += 1
     note = {
         "protocol_section": "11",
         "public": [
@@ -115,6 +133,7 @@ def build_release(source: Path, dest: Path, *, repo_root: Path) -> dict[str, int
             "proposal traces",
             "sanitized call metadata",
             "prompt template text",
+            "analysis scripts and dependency pins",
         ],
         "private_omitted": [
             "llm_call_log.jsonl",

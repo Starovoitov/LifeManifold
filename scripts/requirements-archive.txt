@@ -1,0 +1,2 @@
+# Tested with Python 3.12. Figures have a separate Matplotlib dependency.
+numpy==2.5.5

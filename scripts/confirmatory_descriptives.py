@@ -5,6 +5,7 @@ decisions and raw p-values are transcribed from the frozen Phase 4 report.
 """
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -45,7 +46,10 @@ def load_runs(release, domain, short):
         for row in manifest["runs"]:
             arm, seed = row["arm_id"], row["seed"]
             directory = release / "runs" / row["run_id"]
-            summary = read_json(directory / "nightly_run_summary.json")
+            raw_summary = (directory / "nightly_run_summary.json").read_bytes()
+            if hashlib.sha256(raw_summary).hexdigest() != row["summary_sha256"]:
+                raise ValueError(f"{domain} {arm} seed {seed}: summary hash differs from freeze")
+            summary = json.loads(raw_summary)
             if (
                 not summary["completed"]
                 or summary["seed"] != seed
