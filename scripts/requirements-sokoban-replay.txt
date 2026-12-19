@@ -2,6 +2,7 @@
 pillow==13.0.0
 pcg-benchmark @ git+https://github.com/amidos2006/pcg_benchmark.git@cd0f55b26c412a26e8797193e5417f5e651cf6cd
 # Imported by the native LifeManifold runner and its package initializers.
+matplotlib==3.11.2
 pydantic==2.14.4
 PyYAML>=6
 scikit-learn==1.10.0
