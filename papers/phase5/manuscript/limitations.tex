@@ -1,27 +1,38 @@
 \section{Limitations}
 \label{sec:limitations}
 
-\paragraph{Tasks and search budgets.}
+\paragraph{External validity.}
 The confirmatory results cover two benchmark configurations selected
-through feasibility pilots, including a screen for distinguishable
-selector behavior (Appendix~\ref{app:feasibility}). They do not estimate
-the prevalence or typical size of these effects on unscreened tasks.
-Each contrast uses 20 matched seeds, with 20 random initialization
-proposals and 200 search proposals per run. These budgets do not tell us
-whether the rankings persist with longer search or under a different
-initialization regime. Precision is limited by the 20 matched seeds;
+through feasibility pilots, including an archive-overlap screen that
+favored distinguishable selector behavior
+(Appendix~\ref{app:feasibility}). The pilots do not show what would have
+happened without that screen, and the confirmatory results do not
+estimate the prevalence or typical size of effects on unscreened tasks.
+The primary budget of 20 random initialization proposals and 200 search
+proposals does not establish whether the rankings persist with longer
+search or under a different initialization regime.
+
+\paragraph{Internal validity and precision.}
+The pilots used separate seeds and did not contribute to the
+confirmatory estimates. Within each retained setting, the arms share
+the realized starting archive, evaluator, grid, and repair; the
+contrasts estimate differences between the executed configurations.
+Matching the local seed does not pair the LLM's stochastic responses.
+Precision is limited by the 20 matched seeds per contrast;
 Table~\ref{tab:confirmatory-contrasts} reports descriptive bootstrap
 intervals for the mean differences. Holm controls the family-wise error
-rate within each of the six prespecified families, not across all ten
-tests (Section~\ref{sec:attribution}).
+rate within each of the six prespecified families. The separate Holm
+adjustment across all ten tests is a sensitivity analysis, not the
+registered decision rule (Section~\ref{sec:attribution}).
 
 \paragraph{Generators and allocation.}
 The confirmatory generator ranking concerns one proprietary, API-served
 model snapshot at the preregistered temperature of $0.2$, with a
 single-parent prompt. We did not test open-weight models or match the
-edit distances of model proposals and one-step mutation. The second-model
-check covered only target selection and prompt information on NAS; it did
-not repeat the generator or allocation comparisons
+edit distances of model proposals and one-step mutation. The GPT-4o
+check was restricted to NAS Block A on a separate seed set; it did not
+test a between-model difference or repeat the generator or allocation
+comparisons
 (Section~\ref{sec:supplementary-results}). On Sokoban, all confirmatory
 arms shared the same repair, so the generator ranking applies to the
 repaired pipeline and does not isolate repair's contribution. Likewise,
@@ -41,7 +52,9 @@ fields mattered.
 Both tasks use inexpensive evaluations: a table lookup on NAS and a
 small-grid evaluation on Sokoban. Fewer model calls at a fixed proposal
 budget need not translate to comparable overall savings when evaluation
-is expensive, as when each architecture must be trained.
+is expensive, as when each architecture must be trained. Wall times are
+run metadata for this setup, not portable speed estimates
+(Section~\ref{sec:supplementary-results}).
 
 \paragraph{What the archive measures.}
 NAS fitness is stored CIFAR-10 validation accuracy, not test accuracy.
@@ -62,8 +75,9 @@ parent selections or proposals. The release includes aggregate edit
 counts derived from the private LLM reference records, but not a full
 history for comparing proposal novelty or parent reuse across arms
 (Section~\ref{sec:archive-diagnostics}). Trace-based reanalysis does not
-require API access. The release excludes raw model responses, so it
-cannot replay the original search offline. A fresh run of the same
-configuration requires the pinned API
-snapshot, which the provider may retire. Even while it is available,
-stochastic responses may lead to a different search trajectory.
+require API access. Replaying only the seeded random initialization
+for one diagnostic does not replay the search. The release excludes
+the raw model responses needed for exact offline replay.
+A fresh run of the same configuration requires the pinned API snapshot,
+which the provider may retire. Even while it is available, stochastic
+responses may lead to a different search trajectory.

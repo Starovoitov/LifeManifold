@@ -2,7 +2,10 @@
 \label{sec:confirmatory-results}
 
 We report the registered contrasts separately for NAS-Bench-201 and
-Sokoban. The primary outcome is proposal-indexed QD-score AUC after
+Sokoban. Both configurations passed a screen requiring dissimilar final
+occupied-cell sets between the two selectors in genetic pilots
+(Appendix~\ref{app:feasibility}); the results are conditional on these
+configurations. The primary outcome is proposal-indexed QD-score AUC after
 initialization. Table~\ref{tab:confirmatory-contrasts} gives matched
 differences over 20 seeds per contrast, and
 Appendix~\ref{app:confirmatory-arm-means} gives the absolute arm means.
@@ -28,15 +31,35 @@ That interval and the Holm decision concern different statistics and
 procedures; the registered result on NAS is inconclusive. F-A thus
 passed on Sokoban but not on NAS.
 
-\paragraph{Descriptive interaction.}
+\paragraph{Exploratory interaction analysis.}
 The mean live-metrics gain on NAS was $+41.3$ under uniform selection
 and $+11.6$ under minimum-fitness selection. On Sokoban, the corresponding
-gains were $+1.13$ and $+0.03$. Subtracting the uniform-selector gain
-from the minimum-fitness-selector gain within each seed gave mean
-interactions of $-29.7$ on NAS and $-1.09$ on Sokoban (medians $-26.4$
-and $-1.19$). These are descriptive differences of differences, not
-evidence from a confirmatory interaction test. The four search
-trajectories appear in Figure~\ref{fig:block-a-anytime}.
+gains were $+1.13$ and $+0.03$. We compared the gains directly by
+subtracting the minimum-fitness gain from the uniform gain within each
+seed (Table~\ref{tab:exploratory-interaction}). Neither interaction
+rejects after Holm correction across the two exploratory tests. The
+positive estimates motivate testing the interaction, but the
+registered prompt contrasts establish neither an interaction nor its
+absence. Figure~\ref{fig:block-a-anytime} shows all four trajectories.
+
+\begin{table}[htbp]
+\centering
+\caption{Exploratory prompt-by-selector interaction in QD-score AUC
+(uniform gain minus minimum-fitness gain). Intervals are unadjusted 95\%
+percentile bootstrap intervals for the mean seed-level interaction;
+two-sided Wilcoxon $p$-values are adjusted over the two tasks for this
+exploratory question only.}
+\label{tab:exploratory-interaction}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Task & Mean & Median & 95\% interval & Raw $p$ & Holm $p$ \\
+\midrule
+NAS-Bench-201 & $+29.73$ & $+26.39$ & $[-10.35,70.66]$ & $0.245$ & $0.245$ \\
+Sokoban & $+1.09$ & $+1.19$ & $[0.28,1.90]$ & $0.030$ & $0.059$ \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \begin{table}[t]
 \centering
@@ -75,7 +98,7 @@ F-C: Median-based $-$ static & $+0.95$ & $[0.33,1.59]$ & $+1.12$ & $0.019$ & $0.
 
 \subsection{Candidate generation (F-B)}
 
-Under the matched search policy, the tested LLM yielded lower AUC than
+Under the matched search policy, the configured LLM generator yielded lower AUC than
 one-step genetic mutation on both tasks. On NAS it also yielded lower
 AUC than random generation (mean paired differences of $-322.4$ and
 $-266.8$, respectively); both contrasts rejected after Holm and the
@@ -83,7 +106,13 @@ family passed. On Sokoban, only the comparison with mutation rejected
 (mean difference $-3.03$), so the family did not pass. The comparison
 with random generation was inconclusive: its mean difference was
 $+0.27$ on AUC but $-0.41$ on terminal QD-score. The confirmatory
-decision follows AUC.
+decision follows AUC. This compares configured operators: mutation
+makes exactly one edit before repair, while the LLM can make multiple
+edits and receives a preference for at least ten pushes on Sokoban.
+All Sokoban arms use the same repair, which can add or undo tile edits.
+In the LLM arm, 51.1\% of NAS proposals and 42.25\% of Sokoban proposals
+changed more than one element before repair (Table~\ref{tab:llm-edit-counts}).
+The comparison does not match locality or isolate the prompt preference.
 
 \begin{figure}[t]
 \centering
@@ -98,18 +127,19 @@ grid, without a search budget constraint.}
 \label{fig:generator-allocation-anytime}
 \end{figure}
 
-\subsection{Call allocation (F-C)}
+\subsection{Static and hybrid policies (F-C)}
 
 With the same 200-proposal horizon and 200-call cap, the median-based
-policy yielded higher AUC than the static policy on both tasks: mean
+hybrid yielded higher AUC than the static LLM-only policy on both tasks: mean
 differences were $+148.1$ on NAS and $+0.95$ on Sokoban. Both contrasts
 rejected after Holm. The static policy completed 200 calls per run on
 each task; the median-based policy completed 103.6 on average on NAS and
 183.7 on Sokoban. The corresponding medians were 103 and 196; seven of
 20 Sokoban runs completed all 200 calls, and one completed 105. Mean
-unused calls were 96.4 on NAS and 16.3 on Sokoban.
-Appendix~\ref{app:review-diagnostics} gives the distributions; these are
-descriptive counts.
+paired reductions in completed calls were 96.4 on NAS (95\% interval
+$[93.95,98.70]$) and 16.3 on Sokoban ($[6.00,28.95]$).
+The intervals are descriptive bootstrap intervals over matched seeds.
+Appendix~\ref{app:review-diagnostics} gives the call counts.
 
 \paragraph{Scale and fallback.}
 Figure~\ref{fig:generator-allocation-anytime} places the generator and
@@ -126,14 +156,21 @@ or to slots assigned to mutation by the allocation rule.
 
 \subsection{Family decisions across tasks}
 
-Table~\ref{tab:family-decisions} distinguishes results that recur from
-whole-family passes. The selector, LLM-versus-mutation, and allocation
-contrasts rejected in the same direction on both tasks. The channel
-contrast rejected only on Sokoban and LLM versus random generation only
-on NAS. A difference in rejection decisions is not a test of a difference
-in effects across tasks, and non-rejection is not evidence of
-equivalence. We do not pool the two tasks or interpret the differences on
-their separate QD-score scales as a common effect size.
+Table~\ref{tab:family-decisions} distinguishes results that recur under
+the registered correction from whole-family passes. The selector,
+LLM-versus-mutation, and policy contrasts rejected in the same direction
+on both tasks. The channel contrast rejected on Sokoban and the
+LLM-versus-random contrast on NAS; the other task was inconclusive in each
+case. These are separate task-specific decisions, not tests of
+differences between tasks or evidence of equivalence.
+
+\paragraph{Global Holm sensitivity.}
+Applying one Holm correction across the ten registered tests preserves
+six of the eight registered rejections. The Sokoban live-metrics and
+hybrid-policy AUC contrasts both have global Holm $p=0.077$ and no
+longer reject at $0.05$. The estimated AUC and call differences are
+unchanged. Table~\ref{tab:paired-ranks-and-global-holm} gives all ten
+adjusted values alongside seed-level sign counts and rank effects.
 
 \begin{table}[t]
 \centering

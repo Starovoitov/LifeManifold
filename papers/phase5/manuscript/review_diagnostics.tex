@@ -2,11 +2,90 @@
 \label{app:review-diagnostics}
 
 These analyses use the same search horizon and seed pairs as the primary
-comparisons, but are exploratory and do not enter the confirmatory Holm
-families. For coverage AUC we apply the primary trapezoidal rule to the
-number of occupied cells instead of QD-score. This expresses coverage
-in cells; division by the fixed grid size (400 for NAS, 100 for Sokoban)
-gives coverage as a fraction of the full grid.
+comparisons but do not change the confirmatory decisions.
+
+\subsection{Paired differences and global Holm sensitivity}
+
+Table~\ref{tab:paired-ranks-and-global-holm} supplements the means,
+medians, unadjusted intervals, raw $p$-values, and registered family
+decisions in Table~\ref{tab:confirmatory-contrasts}.
+The matched rank-biserial effect is the sum of positive ranks minus
+the sum of negative ranks, divided by the sum of both, excluding zeros.
+Figure~\ref{fig:paired-auc-differences} shows the underlying differences.
+
+\begin{table}[htbp]
+\centering
+\caption{Seed-level direction counts, matched rank-biserial effects, and
+global Holm sensitivity for all ten registered contrasts. The correction
+across the ten raw $p$-values is post hoc; the registered Holm decisions
+are in Table~\ref{tab:confirmatory-contrasts}. Subtraction order is unchanged.}
+\label{tab:paired-ranks-and-global-holm}
+\small
+\begin{tabular}{@{}llrrrl@{}}
+\toprule
+Task & Contrast & $+/-/0$ & Rank effect & Global Holm $p$ & Global decision \\
+\midrule
+NAS & Minimum-fitness $-$ uniform & 0/20/0 & $-1.00$ & $1.91\times10^{-5}$ & Reject \\
+NAS & Live $-$ no live metrics & 13/7/0 & $+0.44$ & $0.179$ & Do not reject \\
+NAS & LLM $-$ mutation & 0/20/0 & $-1.00$ & $1.91\times10^{-5}$ & Reject \\
+NAS & LLM $-$ random & 1/19/0 & $-0.99$ & $3.05\times10^{-5}$ & Reject \\
+NAS & Median-based $-$ static & 19/1/0 & $+0.96$ & $9.35\times10^{-5}$ & Reject \\
+\addlinespace
+Sokoban & Minimum-fitness $-$ uniform & 0/19/1 & $-1.00$ & $6.59\times10^{-4}$ & Reject \\
+Sokoban & Live $-$ no live metrics & 15/5/0 & $+0.59$ & $0.077$ & Do not reject \\
+Sokoban & LLM $-$ mutation & 3/17/0 & $-0.93$ & $2.17\times10^{-4}$ & Reject \\
+Sokoban & LLM $-$ random & 11/9/0 & $+0.13$ & $0.622$ & Do not reject \\
+Sokoban & Median-based $-$ static & 14/6/0 & $+0.59$ & $0.077$ & Do not reject \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{manuscript/figures/registered-auc-differences.pdf}
+\caption{Paired QD-score AUC differences for all 20 matched seeds in
+each registered contrast. Points are seed-level differences; the dashed
+reference line marks zero. Axes have task-specific scales. Repeated
+use of the reference arm does not create independent observations.}
+\label{fig:paired-auc-differences}
+\end{figure}
+
+\FloatBarrier
+\subsection{Descriptor-grid occupancy and elite replacement}
+
+For coverage AUC we apply the primary trapezoidal rule to the number
+of occupied cells instead of QD-score. Table~\ref{tab:coverage-normalized}
+reports occupancy relative to the full and reachable grids. The NAS
+denominator of 21 is exact. On Sokoban, 30 is an upper bound on the number
+of reachable cells, so the percentage relative to that bound is a lower
+bound on the percentage of truly reachable cells occupied, not a
+measured fraction of all reachable cells. Neither normalization measures
+variation beyond the specified descriptors.
+
+\begin{table}[htbp]
+\centering
+\caption{Mean post-initialization occupied-cell AUC as a percentage of
+the full grid and of the exact NAS reachability count or the Sokoban
+reachability upper bound. These normalizations do not change the primary
+QD-score analysis.}
+\label{tab:coverage-normalized}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{NAS-Bench-201} & \multicolumn{2}{c}{Sokoban} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Arm & Of 400 & Of 21 & Of 100 & Of upper bound 30 \\
+\midrule
+Uniform, no live metrics (reference) & 3.05 & 58.07 & 10.53 & 35.10 \\
+Uniform, live metrics & 3.17 & 60.30 & 11.71 & 39.03 \\
+Minimum-fitness, no live metrics & 2.64 & 50.32 & 6.20 & 20.68 \\
+Minimum-fitness, live metrics & 2.67 & 50.90 & 6.24 & 20.78 \\
+One-step mutation & 3.90 & 74.37 & 13.60 & 45.33 \\
+Random generation & 3.76 & 71.65 & 10.27 & 34.25 \\
+Median-based hybrid & 3.44 & 65.54 & 11.49 & 38.29 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \begin{table}[ht]
 \centering
@@ -89,3 +168,5 @@ The median-based policy's counts, sorted within task, were:
 \item[Sokoban:] 105, 124, 155, 165, 171, 182, 193, 194, 195, 195,
 197, 199, 199, and 200 in the remaining seven runs.
 \end{description}
+
+\FloatBarrier

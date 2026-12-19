@@ -1,12 +1,14 @@
 \section{Conclusion}
 
-In these two screened configurations, changing the selector alone
-shifted QD-score AUC by an amount comparable to the gap between the
-tested LLM generator and one-step mutation.
-With the search policy held fixed, mutation attained higher AUC on both
-tasks and made no API calls.
-In a separate policy comparison, the median-based policy attained higher
-AUC than the static LLM-only policy with fewer calls on average.
+In two configurations screened for dissimilar selector occupancy, the
+estimated QD-score AUC gaps from changing the selector and from replacing
+the configured LLM generator with one-step mutation were comparable in
+magnitude. Mutation achieved higher AUC in both task-specific comparisons
+with the search policy held fixed, and made no API calls.
+In the separate comparison of complete policies, the median-based hybrid
+had higher mean AUC and used fewer calls on average than the static
+LLM-only policy on both tasks. The Sokoban AUC decision was sensitive to
+the multiplicity correction.
 To distinguish generator performance from the effects of the surrounding
 search policy, future evaluations should vary one component at a time,
 include random and mutation baselines, and report completed calls

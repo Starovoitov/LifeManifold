@@ -22,11 +22,12 @@ policy that calls the model at each step may use more LLM calls than one
 that allocates some proposals to genetic mutation. We therefore ask three
 questions: how do target selection and prompt information affect search
 performance with the generator fixed? How does the LLM generator compare
-with simpler generators under a matched search policy? And how does
-selective calling affect search performance and the number of LLM calls?
+with simpler generators under a matched search policy? And how do the
+static LLM-only and median-based hybrid policies compare on search
+performance and completed calls?
 
 We address these questions in a preregistered MAP-Elites study on two
-public tasks: neural architecture search in the NAS-Bench-201 search
+screened benchmark configurations: neural architecture search in the NAS-Bench-201 search
 space \citep{dong2020nasbench201} and Sokoban level generation in the
 Procedural Content Generation Benchmark \citep{khalifa2025pcgbenchmark}.
 Each confirmatory contrast uses 20 matched seeds per task. For a given
@@ -69,12 +70,15 @@ preregistered study separates findings that recur across tasks from
 contrasts for which the evidence is inconclusive on one task. On both tasks,
 uniform frontier target selection yields higher AUC than minimum-fitness
 selection when the prompt omits live parent metrics, and one-step genetic
-mutation outperforms the tested LLM. After Holm correction, the live-metrics
-contrast is significant only on Sokoban, and the comparison of the LLM with
-random generation only on NAS. Third, at the same proposal budget and call
-cap, the median-based policy achieves higher AUC than the static LLM-only
-policy on both tasks, with an average of 96.4 fewer completed calls per run
-on NAS and 16.3 fewer on Sokoban. Fourth, we provide a reanalysis
+mutation outperforms the configured LLM generator. Under the registered
+within-family correction, the live-metrics contrast rejects on Sokoban
+and the LLM-versus-random contrast rejects on NAS; the other task is
+inconclusive in each case. Third, at the same proposal budget and call
+cap, the median-based hybrid achieves higher mean AUC than the static
+LLM-only policy on both tasks, with an average of 96.4 fewer completed
+calls per run on NAS and 16.3 fewer on Sokoban. The Sokoban AUC decisions
+for the prompt and policy contrasts are sensitive to correction across all
+ten tests. Fourth, we provide a reanalysis
 artifact with checksummed run records and MIT-licensed analysis code.
 A single command checks the SHA-256 manifest and recomputes the signed-rank
 tests and Holm decisions without an LLM API key (Section~\ref{sec:artifact}).

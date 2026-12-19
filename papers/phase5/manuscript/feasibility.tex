@@ -1,68 +1,72 @@
 \section{Feasibility Pilots}
 \label{app:feasibility}
 
-We checked whether candidates could be evaluated consistently, whether
-the LLM produced schema-valid edits without relying on fallback, and
-whether the occupied cells differed between two genetic search runs, one
-with uniform target selection and one with minimum-fitness target
-selection. This last screen required Jaccard similarity strictly below
-$0.80$: the size of the intersection of the two sets of occupied cells
-divided by the size of their union at the end of the pilot. This criterion
-was fixed before the pilots and was not a test of a selector's effect.
+The pilots checked evaluation, LLM proposal validity, and archive
+overlap separately. The overlap check used two 200-proposal genetic runs
+from a shared initial archive, one with uniform target selection and one
+with minimum-fitness target selection. Jaccard similarity was the size
+of the intersection of their final occupied-cell sets divided by the size
+of their union. The threshold, strictly below $0.80$, was fixed before
+the pilots. It was not a hypothesis test or a check on the direction of
+the QD-score difference.
 
 An LLM proposal is schema-valid if its JSON decodes to a genotype that
-meets the task's representation constraints. A candidate is evaluable
-if the evaluator returns fitness and descriptors after any applicable
-repair. An evaluated Sokoban level counts as playable when its benchmark
-quality is at least 1.
+meets the representation constraints. That does not guarantee
+playability. A candidate is evaluable if the evaluator returns fitness
+and descriptors after any applicable repair; in PCG, an evaluated level
+counts as playable when its benchmark quality is at least 1. A level can
+receive a score and descriptors without meeting that threshold.
 
 \paragraph{NAS-Bench-201 passed the screen.}
-All 15,625 genotypes could be evaluated by lookup. In a batch of 50
-standalone LLM proposals, made outside a search run, all 50 were
-schema-valid and evaluable without fallback. The two 200-proposal
-genetic runs started from a common initial archive and had a Jaccard
-similarity of $0.53$. The archive grid is specified in
-Section~\ref{sec:experimental-design}.
+All 15,625 genotypes could be evaluated by lookup. The genetic runs had
+Jaccard similarity $0.53$ on the grid in
+Section~\ref{sec:experimental-design}. In a separate batch outside
+search, all 50 LLM proposals were schema-valid and evaluable without
+fallback.
 
-\paragraph{Sokoban required a revision.}
-The initial decision on 1 September 2026 was to revise the Sokoban
-configuration. With identity repair, all 50 standalone LLM proposals
-were schema-valid, but none was playable. The solution-length descriptor
-was zero throughout the genetic runs and their Jaccard similarity was
-$0.90$, above the screening threshold. The initial decision and pilot
-records were retained unchanged.
+\paragraph{Initial PCG pilots with identity repair.}
+On 1 September 2026, both \texttt{sokoban-v0} and \texttt{zelda-v0} passed
+the evaluator repeatability check, but no levels from their random or
+genetic pilots were playable. For Sokoban, the solution-length
+descriptor stayed at zero and Jaccard similarity was $0.90$, failing the
+overlap check. Zelda passed that check at $0.46$, but lacked playable
+levels. Sokoban's separate LLM batch produced 50 of 50 schema-valid
+proposals without fallback; all were evaluable and none was playable.
+There was no Zelda LLM batch, so its schema and fallback checks were
+not assessed. The initial decision was to revise the PCG configuration.
 
-In a separately recorded follow-up on 1 September, we repeated the
-random calibration and genetic runs with identity repair and with
-\texttt{structural\_counts}, using the same seeds across repair
-settings. Within each setting, the genetic runs shared an initial
-archive and used 200 proposals each. The identity setting yielded no
-playable levels among 256 random draws, again had a constant
-solution-length descriptor, and gave a Jaccard similarity of $0.90$.
-Under \texttt{structural\_counts}, 56 of 256 random draws were playable.
-To account for the range observed under each repair setting, we set the
-final grid limits from the random calibration sample and the final
-elites of both genetic runs, then rebinned those elites for the overlap
-check. For Sokoban with \texttt{structural\_counts}, the final
-solution-length range was 0--34 and the Jaccard similarity was $0.44$.
-The screen threshold was unchanged. These values screen the resulting
-configurations; their difference does not isolate an effect of repair at
-fixed binning.
+\paragraph{Paired repair follow-up.}
+In a separately recorded follow-up on 1 September, we repeated random
+calibration and genetic search on new seeds, shared across the identity
+and \texttt{structural\_counts} settings for each task. For each
+setting, we set the final grid limits using the calibration sample and
+the final elites of both genetic runs, then rebinned those elites for
+the overlap check. With identity repair, Sokoban again had no playable
+levels and a constant solution-length descriptor, with Jaccard
+similarity $0.90$. With \texttt{structural\_counts}, 56 of 256 calibration
+draws were playable, the solution-length limits were 0--34, and Jaccard
+similarity fell to $0.44$, passing the unchanged screen. Zelda had no
+playable levels in either setting: its identity arm passed the overlap
+check at $0.70$, while its \texttt{structural\_counts} arm failed at
+$0.81$. These overlaps compare the resulting configurations; they do not
+isolate an effect of repair at fixed binning.
 
-The alternative PCG task, \texttt{zelda-v0}, yielded no playable levels
-with either repair setting; with \texttt{structural\_counts}, it also
-missed the overlap threshold (Jaccard similarity $0.81$). No LLM
-feasibility batch was run for Zelda.
+\paragraph{LLM check of revised Sokoban.}
+On 2 September, a standalone batch used already repaired parents and
+the same prompt template as the identity batch. All 50 LLM proposals
+were schema-valid and evaluable without fallback; after repair, 10
+were playable. Neither the identity LLM batch nor the random
+calibration sample was a matched control for this batch, so it does not
+isolate the effect of repair or of the generator. No Zelda LLM batch
+was run in the follow-up either.
 
-On 2 September 2026, a standalone Sokoban LLM batch using already
-repaired parents and the same prompt as the identity batch yielded
-50 of 50 schema-valid proposals without fallback. After repair, 10
-were playable. This tested whether the revised configuration could
-produce playable levels, not the effect of repair or of the generator:
-neither the identity LLM batch nor the random calibration sample was a
-matched control for this batch.
-
-All of these pilots preceded preregistration. The protocol retained
-NAS-Bench-201 and Sokoban with \texttt{structural\_counts} and the
-revised grid. No pilot observations enter the confirmatory comparisons
-or Holm families.
+Among the three documented initial settings, none failed evaluator
+checks; neither of the two tested LLM settings failed schema or fallback
+checks. One setting (identity Sokoban) failed the overlap check, and both
+identity PCG settings lacked playable levels. Of the two revised
+configurations, only Sokoban passed the overlap and playability checks.
+The records do not establish a denominator beyond these documented
+pilots. All pilots preceded preregistration. The protocol retained
+NAS-Bench-201 and Sokoban with \texttt{structural\_counts} and the revised
+grid. No pilot observations enter the confirmatory comparisons or Holm
+families.

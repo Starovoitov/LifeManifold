@@ -5,9 +5,15 @@
 With the same LLM and no live parent metrics, switching from uniform to
 minimum-fitness frontier selection reduced mean AUC by 153.2 on NAS,
 nearly half the 322.4 gap between the LLM and mutation. On Sokoban,
-the selector gap was larger than the generator gap (4.21 versus 3.03).
-These within-task gaps are not additive, but their scale shows why
-changing both components makes a generator comparison hard to interpret.
+the estimated selector gap was larger (4.21 versus 3.03).
+The estimated difference between the two gaps (uniform minus
+minimum-fitness, less mutation minus LLM) was $-169.23$ on NAS
+(descriptive 95\% interval $[-239.28,-92.57]$) and $+1.18$ on Sokoban
+($[-0.52,2.84]$). We resampled whole seeds so both gaps retained their
+shared LLM reference. On Sokoban the point estimates are comparable,
+but their ordering is uncertain. These contrasts cannot predict the
+effect of changing both components together; their scale shows why
+such a comparison cannot attribute the difference to the generator.
 
 The feasibility screen required Jaccard similarity below $0.80$ between
 the final occupied-cell sets of two genetic pilot runs, one per selector
@@ -56,30 +62,32 @@ not the recorded length of the solver's action sequence. We did not
 vary the instruction, so we cannot tell whether it changed coverage
 or contributed to the AUC gap.
 
-In the separate NAS check, the GPT-4o reference did not score higher
-on average than the GPT-4o mini
-reference (1049.9 versus 1062.0). Since the seeds differed and there was
-no mutation arm in that check, this is not a test of how a model swap
-would change the ranking against mutation (Section~\ref{sec:supplementary-results}).
+In a limited NAS model-snapshot check, the GPT-4o reference did not score
+higher on average than the GPT-4o mini reference (1049.9 versus 1062.0).
+The seeds differed, and the check repeated only Block A, not the
+generator or policy comparisons (Section~\ref{sec:supplementary-results}).
 
-Under uniform selection, adding live parent metrics improved AUC on
-Sokoban, while the result on NAS was inconclusive. On both tasks, the
-descriptive gains were smaller under minimum-fitness than under uniform selection
-(11.6 versus 41.3 on NAS and 0.03 versus 1.13 on Sokoban;
-Section~\ref{sec:confirmatory-results}). The deterministic selector may
+Under the registered correction, adding live parent metrics with uniform
+selection improved AUC on Sokoban; the result on NAS was inconclusive.
+The exploratory interaction estimates favored uniform selection but
+neither rejected after correction across the two interaction tests
+(Table~\ref{tab:exploratory-interaction}). One hypothesis is that the
+deterministic selector may
 revisit the same weak elite, leaving the model to propose edits in the
 same neighborhood even when it sees live metrics. The archive traces do
 not record parent reuse, and the reported edit counts cover only the
-uniform, no-live-metrics reference. This is a hypothesis, not a confirmatory interaction
-result. In-context QD also ablates fitness information, but in a prompt
+uniform, no-live-metrics reference. In-context QD also ablates fitness
+information, but in a prompt
 with multiple elites and a target descriptor query
 \citep{lim2024incontextqd}. Our single-parent results motivate testing
 prompt content together with how the examples are selected, not assuming
 that a prompt ablation transfers across selection policies.
 
-\paragraph{Allocation gains and the missing control.}
-At the same proposal horizon and call cap, the median-based policy attained
-higher AUC with fewer completed calls than the static policy on both tasks.
+\paragraph{Policy comparison and the missing control.}
+At the same proposal horizon and call cap, the median-based hybrid had
+higher mean AUC and fewer completed calls than the static LLM-only policy
+on both tasks. For AUC, both contrasts rejected under the registered
+correction, but only NAS did under global Holm.
 It changed both how often the LLM was used and when. We linearly
 interpolate between the unrounded mean AUCs of the LLM-only and
 mutation-only arms, weighting mutation by its mean share of search proposals

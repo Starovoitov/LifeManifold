@@ -48,17 +48,17 @@ count of reachable cells.
 
 \subsection{Task selection}
 
-Before preregistration, we screened task configurations for consistent
-evaluation, schema-valid LLM proposals without reliance on fallback,
-and distinguishable archive occupancy in two genetic runs, one per
-selector. The NAS archive configuration passed as screened. On Sokoban,
-identity repair yielded a constant solution-length descriptor, so we
-retained \texttt{structural\_counts} with a recalibrated grid; Zelda did
-not qualify. Both retained configurations passed the overlap screen
-(Appendix~\ref{app:feasibility}), which favored tasks with distinguishable
-selector behavior but did not select for either direction of the QD-score
-effect. The confirmatory selector comparisons apply to these screened
-settings and do not estimate how often selector effects occur elsewhere.
+Before preregistration, we checked evaluability, LLM schema validity and
+fallback use, and final archive overlap between two genetic runs, one
+per selector. NAS passed with identity repair. Sokoban initially had no
+playable levels and failed the overlap check; a separate feasibility
+round qualified \texttt{structural\_counts} with a recalibrated grid.
+Zelda did not qualify (Appendix~\ref{app:feasibility}). The overlap check
+favored settings where the selectors reached different cells, but did
+not use the sign of a QD-score contrast. The protocol fixed the retained
+configurations before the separate confirmatory runs. The comparisons
+are conditional on those settings; the pilots do not show what the
+confirmatory effects would have been without the screen.
 
 \subsection{Search operators and prompts}
 
@@ -98,9 +98,9 @@ Appendix~\ref{app:prompt-templates} gives the full prompt templates.
 Table~\ref{tab:experimental-arms} lists the arms on each task. Block A
 crosses target selection and prompt channel with a static LLM generator.
 Blocks B and C reuse the same uniform, no-live-metrics LLM runs from A.
-This yields seven distinct runs per task and seed, 280 confirmatory runs
-in total. The 420 stored traces count those runs, 80 copies of the reference
-traces, 40 second-model runs, and 20 initialization-sensitivity runs.
+This yields seven distinct runs per task and seed. The release
+accounting distinguishes runs from stored copies of the reused
+reference (Table~\ref{tab:artifact-accounting}).
 Block C has no separate early-spend arm: allocating one call to
 each of the first 200 proposals is identical to static allocation at this
 horizon and cap.
@@ -144,29 +144,64 @@ task's usual repair. No confirmatory LLM arm used this fallback
 (0\% in each arm); for F-B this was 0 of 4,000 scheduled LLM slots per task.
 The protocol kept completed runs even when they used a fallback. If any
 run aborted, it called for replacing all arms for that seed within the
-block and task with runs at the next overflow seed. All analyzed
-confirmatory sets were complete at the original 20 seeds. Each family's
-first-inspection record references its frozen run manifest; the inspection
-log has one-second resolution.
+block and task with runs at the next overflow seed. All confirmatory sets
+were complete at the original 20 seeds, so the overflow rule was not
+invoked. Each family's first-inspection record references its frozen run
+manifest; the inspection log has one-second resolution.
 
-\paragraph{Deviations and clarifications.}
-\begin{description}
-\item[Model alias.] The runner requested \texttt{gpt-4o-mini-2024-07-18}
-directly instead of the \texttt{gpt-4o-mini} alias. All successful
-responses matched the required snapshot.
-\item[Live prompt fields.] The frozen NAS template supplies log-scale
-parameter and FLOP counts. The Sokoban template includes a Boolean
-playability flag ($\text{quality}\geq1$) not enumerated in the protocol
-prose, but the executed template matches the hash recorded before data
-collection.
-\item[Block D initializer.] The protocol called the 50-proposal
-initializer genetic. It mutates one edge of each fresh uniform random
-architecture without using an archive elite. This preserves the uniform
-distribution, so Block D compares initialization sizes, not distinct
-initialization distributions (Appendix~\ref{app:additional-checks}).
-\item[Second-model parse-rate pilot.] The saved records do not separately
-document the 20-proposal pilot specified for this NAS check.
-\end{description}
+\begin{table}[t]
+\centering
+\caption{Protocol deviations, implementation clarifications, and
+execution checks.}
+\label{tab:protocol-execution}
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.30\linewidth}p{0.31\linewidth}p{0.35\linewidth}@{}}
+\toprule
+Registered & Executed or documented & Reason or impact \\
+\midrule
+\raggedright\textbf{Model request.} Request \texttt{gpt-4o-mini}; accept only
+\texttt{gpt-4o-mini-2024-07-18}. &
+\raggedright Requested the required snapshot directly. &
+\raggedright Reason not documented; every successful response matched the pin.
+\tabularnewline
+\raggedright\textbf{Sokoban repair.} Use \texttt{structural\_counts} with
+the revised grid on all arms. &
+\raggedright Used the specified repair and grid, including at initialization. &
+\raggedright The change from identity repair was made during feasibility,
+before registration; not an execution deviation.
+\tabularnewline
+\raggedright\textbf{Live fields.} Prose lists NAS accuracy, parameters and
+FLOPs; Sokoban quality, solution length and crate count. &
+\raggedright NAS counts are log-scale. The frozen Sokoban template also
+includes the Boolean \texttt{parent\_playable} ($\text{quality}\geq1$). &
+\raggedright The reason for the prose omission is not documented. The
+Sokoban template matches its pre-data hash; the contrast is for the full
+supplied channel.
+\tabularnewline
+\raggedright\textbf{Block D floor.} 20 random versus 50 one-step genetic
+initialization proposals. &
+\raggedright Each of the 50 is a one-edge mutation of a fresh uniform
+draw, without selecting an archive elite. &
+\raggedright Mutation preserves the uniform distribution here; D varies the
+initialization size, not the distribution
+(Appendix~\ref{app:additional-checks}).
+\tabularnewline
+\raggedright\textbf{Second-model pilot.} Drop the NAS check if fewer than
+50\% of 20 pilot proposals parse. &
+\raggedright The saved records do not separately document this pilot. &
+\raggedright Reason not documented; the pilot result and application of
+the drop rule cannot be verified.
+\tabularnewline
+\raggedright\textbf{Overflow seeds.} After a run aborts, replace every arm
+for that seed in the task and block. &
+\raggedright All confirmatory sets completed on the original seeds. &
+\raggedright No overflow substitutions; the matched seed sets were retained.
+\tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}
 
 \paragraph{Additional NAS checks.}
 The second-model check repeats Block A on ten separate seeds with
