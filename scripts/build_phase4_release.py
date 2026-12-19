@@ -14,6 +14,11 @@ if str(_ROOT) not in sys.path:
 
 from worldspace.attribution.release_privacy import sanitize_llm_call_record
 
+if __package__:
+    from .release_checksums import MANIFEST, inventory
+else:
+    from release_checksums import MANIFEST, inventory
+
 PUBLIC_RUN_FILES = (
     "run_manifest.json",
     "nightly_run_summary.json",
@@ -35,10 +40,15 @@ PROMPT_FILES = (
 )
 ANALYSIS_FILES = (
     "confirmatory_descriptives.py",
+    "confirmatory_inference.py",
     "archive_diagnostics.py",
+    "review_trace_diagnostics.py",
     "_section8_bundle.py",
+    "release_checksums.py",
+    "reproduce_phase4.py",
     "requirements-archive.txt",
     "requirements-sokoban-replay.txt",
+    "requirements-phase4-linux-py312.lock",
 )
 FORBIDDEN = ("response_content", "sk-", "Bearer ", "api_key")
 
@@ -47,15 +57,32 @@ def main() -> None:
     source = _ROOT / "artifacts" / "phase4"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=source / "release")
+    parser.add_argument(
+        "--include-edit-distances", action="store_true",
+        help="Derive and include count-only F-B histograms from original private call records",
+    )
     args = parser.parse_args()
-    counts = build_release(source, args.output, repo_root=_ROOT)
+    counts = build_release(
+        source, args.output, repo_root=_ROOT, include_edit_distances=args.include_edit_distances
+    )
     print(json.dumps(counts, sort_keys=True))
 
 
-def build_release(source: Path, dest: Path, *, repo_root: Path) -> dict[str, int]:
+def build_release(
+    source: Path, dest: Path, *, repo_root: Path, include_edit_distances: bool = False
+) -> dict[str, int]:
     """Write a public copy of Phase 4 under ``dest``. Refuses private payloads."""
     if dest.exists():
         raise FileExistsError(f"release directory already exists: {dest}")
+    edit_histograms = None
+    if include_edit_distances:
+        if __package__:
+            from .phase4_llm_edit_distances import extract_histograms
+        else:
+            from phase4_llm_edit_distances import extract_histograms
+
+        edit_histograms = json.dumps(extract_histograms(source), indent=2, sort_keys=True) + "\n"
+        _refuse_private(edit_histograms, Path("llm-edit-distances.json"))
     dest.mkdir(parents=True)
     counts = {"runs": 0, "public_files": 0, "sanitized_calls": 0, "prompts": 0, "analysis_files": 0}
 
@@ -124,6 +151,8 @@ def build_release(source: Path, dest: Path, *, repo_root: Path) -> dict[str, int
     for name in ANALYSIS_FILES:
         _copy_public(repo_root / "scripts" / name, dest / "analysis" / name)
         counts["analysis_files"] += 1
+    _copy_public(repo_root / "LICENSE", dest / "LICENSE-CODE")
+    _copy_public(repo_root / "docs" / "PHASE4_REANALYSIS.md", dest / "REANALYSIS.md")
     note = {
         "protocol_section": "11",
         "public": [
@@ -143,10 +172,14 @@ def build_release(source: Path, dest: Path, *, repo_root: Path) -> dict[str, int
         ],
         "counts": counts,
     }
+    if edit_histograms is not None:
+        (dest / "llm-edit-distances.json").write_text(edit_histograms, encoding="utf-8")
+        note["public"].append("aggregate F-B LLM edit-distance histograms (no genotypes)")
     (dest / "RELEASE_BOUNDARY.json").write_text(
         json.dumps(note, indent=2) + "\n",
         encoding="utf-8",
     )
+    (dest / MANIFEST).write_text(inventory(dest), encoding="utf-8")
     return counts
 
 

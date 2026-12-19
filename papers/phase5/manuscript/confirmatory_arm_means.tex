@@ -1,0 +1,44 @@
+\section{Confirmatory Arm Means and Block A Trajectories}
+\label{app:confirmatory-arm-means}
+
+Table~\ref{tab:confirmatory-arm-means} gives the mean AUC of each
+confirmatory arm, and Figure~\ref{fig:block-a-anytime} shows how QD-score
+evolved over the search horizon in Block A.
+
+\begin{table}[ht]
+\centering
+\caption{Absolute mean QD-score AUC over 20 seeds per arm after
+initialization. The Block A reference runs are reused in Blocks B and C;
+their repeated entries are not new replicates. The two tasks have
+different QD-score scales.}
+\label{tab:confirmatory-arm-means}
+\small
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Block & Arm & NAS-Bench-201 & Sokoban \\
+\midrule
+A & Uniform, no live metrics (reference) & 1062.0 & 9.72 \\
+A & Uniform, live metrics & 1103.4 & 10.84 \\
+A & Minimum-fitness, no live metrics & 908.9 & 5.50 \\
+A & Minimum-fitness, live metrics & 920.4 & 5.53 \\
+\addlinespace
+B & LLM (reuse A reference) & 1062.0 & 9.72 \\
+B & One-step genetic mutation & 1384.5 & 12.75 \\
+B & Random generation & 1328.9 & 9.44 \\
+\addlinespace
+C & Static allocation (reuse A reference) & 1062.0 & 9.72 \\
+C & Median-based allocation & 1210.1 & 10.66 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{manuscript/figures/block-a-anytime.pdf}
+\caption{Mean QD-score by search proposal across the 20 matched seeds in
+each Block A arm. Proposal 1 is the first proposal after initialization.
+The panels use task-specific QD-score scales.}
+\label{fig:block-a-anytime}
+\end{figure}
+
+\FloatBarrier

@@ -1,0 +1,13 @@
+\section{Conclusion}
+
+In these two screened configurations, changing the selector alone
+shifted QD-score AUC by an amount comparable to the gap between the
+tested LLM generator and one-step mutation.
+With the search policy held fixed, mutation attained higher AUC on both
+tasks and made no API calls.
+In a separate policy comparison, the median-based policy attained higher
+AUC than the static LLM-only policy with fewer calls on average.
+To distinguish generator performance from the effects of the surrounding
+search policy, future evaluations should vary one component at a time,
+include random and mutation baselines, and report completed calls
+alongside archive outcomes.

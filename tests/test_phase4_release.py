@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from scripts import build_phase4_release as release
+from scripts.release_checksums import verify
 
 
 class Phase4ReleaseTest(unittest.TestCase):
@@ -31,3 +32,7 @@ class Phase4ReleaseTest(unittest.TestCase):
             boundary = json.loads((dest / "RELEASE_BOUNDARY.json").read_bytes())
             self.assertEqual(boundary["counts"], counts)
             self.assertFalse((dest / "runs" / "old-run").exists())
+            verify(dest)
+            (dest / "analysis" / "confirmatory_inference.py").write_text("changed", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "SHA256SUMS"):
+                verify(dest)

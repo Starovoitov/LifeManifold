@@ -1,0 +1,91 @@
+\section{Additional Descriptive Diagnostics}
+\label{app:review-diagnostics}
+
+These analyses use the same search horizon and seed pairs as the primary
+comparisons, but are exploratory and do not enter the confirmatory Holm
+families. For coverage AUC we apply the primary trapezoidal rule to the
+number of occupied cells instead of QD-score. This expresses coverage
+in cells; division by the fixed grid size (400 for NAS, 100 for Sokoban)
+gives coverage as a fraction of the full grid.
+
+\begin{table}[ht]
+\centering
+\caption{Mean paired differences in time-averaged occupied cells, in the
+same subtraction order as Table~\ref{tab:registered-contrasts}. The
+mean differences have the same signs as the corresponding QD-score AUC
+differences; no additional hypothesis tests were run.}
+\label{tab:coverage-auc}
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Contrast & NAS-Bench-201 & Sokoban \\
+\midrule
+Minimum-fitness $-$ uniform & $-1.63$ & $-4.33$ \\
+Live metrics $-$ no live metrics & $+0.47$ & $+1.18$ \\
+LLM $-$ mutation & $-3.42$ & $-3.07$ \\
+LLM $-$ random & $-2.85$ & $+0.26$ \\
+Median-based $-$ static & $+1.57$ & $+0.96$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The archive retains a single elite per cell and replaces it only with
+a strictly fitter candidate. At each search step, a rise in QD-score
+greater than $10^{-8}$ with no change in occupancy identifies a
+successful replacement of an existing elite, allowing for floating-point
+roundoff. We include the transition from the starting
+archive to the first search proposal when counting replacements, unlike
+the AUC, which begins after that proposal. These summaries count
+successful replacements wherever they occurred; they do not compare
+the same cells across arms or condition on all attempted insertions.
+
+\begin{table}[ht]
+\centering
+\caption{Successful replacements in already occupied cells and their
+total increments to QD-score, averaged over runs. Increments exclude
+the gains from first occupying cells. The static policy is the LLM
+reference.}
+\label{tab:within-cell-replacements}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{NAS-Bench-201} & \multicolumn{2}{c}{Sokoban} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Arm & Replacements & QD increment & Replacements & QD increment \\
+\midrule
+LLM reference & 11.85 & 11.877 & 2.80 & 0.102 \\
+One-step mutation & 39.95 & 49.525 & 4.15 & 0.137 \\
+Random generation & 27.00 & 49.711 & 3.20 & 0.103 \\
+Median-based policy & 23.90 & 23.471 & 2.95 & 0.107 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Edit counts for the F-B LLM reference. Distance is Hamming
+distance from the parent to the proposal, or from the same parent to
+the repaired proposal. Each row describes the same 4,000 proposals
+within that task. NAS uses identity repair.}
+\label{tab:llm-edit-counts}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Task and stage & Zero edits & One edit & More than one edit \\
+\midrule
+NAS-Bench-201 & 0 & 1,956 & 2,044 \\
+Sokoban before repair & 0 & 2,310 & 1,690 \\
+Sokoban after repair & 420 & 151 & 3,429 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Completed-call distribution.}
+The static policy completed 200 calls in each of 20 runs per task.
+The median-based policy's counts, sorted within task, were:
+\begin{description}
+\item[NAS-Bench-201:] 95, 97, 97, 98, 99, 100, 101, 102, 102, 103,
+103, 104, 104, 105, 105, 109, 109, 111, 112, 116.
+\item[Sokoban:] 105, 124, 155, 165, 171, 182, 193, 194, 195, 195,
+197, 199, 199, and 200 in the remaining seven runs.
+\end{description}

@@ -1,0 +1,69 @@
+\section{Limitations}
+\label{sec:limitations}
+
+\paragraph{Tasks and search budgets.}
+The confirmatory results cover two benchmark configurations selected
+through feasibility pilots, including a screen for distinguishable
+selector behavior (Appendix~\ref{app:feasibility}). They do not estimate
+the prevalence or typical size of these effects on unscreened tasks.
+Each contrast uses 20 matched seeds, with 20 random initialization
+proposals and 200 search proposals per run. These budgets do not tell us
+whether the rankings persist with longer search or under a different
+initialization regime. Precision is limited by the 20 matched seeds;
+Table~\ref{tab:confirmatory-contrasts} reports descriptive bootstrap
+intervals for the mean differences. Holm controls the family-wise error
+rate within each of the six prespecified families, not across all ten
+tests (Section~\ref{sec:attribution}).
+
+\paragraph{Generators and allocation.}
+The confirmatory generator ranking concerns one proprietary, API-served
+model snapshot at the preregistered temperature of $0.2$, with a
+single-parent prompt. We did not test open-weight models or match the
+edit distances of model proposals and one-step mutation. The second-model
+check covered only target selection and prompt information on NAS; it did
+not repeat the generator or allocation comparisons
+(Section~\ref{sec:supplementary-results}). On Sokoban, all confirmatory
+arms shared the same repair, so the generator ranking applies to the
+repaired pipeline and does not isolate repair's contribution. Likewise,
+the preference for at least ten pushes is part of the configured Sokoban
+LLM generator; the comparison does not isolate that instruction's effect.
+The allocation comparison does not isolate the effect of using the
+archive median to schedule calls at a matched share of mutation proposals.
+
+\paragraph{Prompt information.}
+The Sokoban channel contrast added fitness, a playability flag, and
+two numeric descriptors whose meanings the prompt did not state. NAS
+named its metrics. The result on Sokoban therefore does not tell us
+what would happen if the descriptors were named, or which of the added
+fields mattered.
+
+\paragraph{Resource costs.}
+Both tasks use inexpensive evaluations: a table lookup on NAS and a
+small-grid evaluation on Sokoban. Fewer model calls at a fixed proposal
+budget need not translate to comparable overall savings when evaluation
+is expensive, as when each architecture must be trained.
+
+\paragraph{What the archive measures.}
+NAS fitness is stored CIFAR-10 validation accuracy, not test accuracy.
+Only 21 of the 400 NAS cells are reachable because the grid uses two
+strongly correlated descriptors: parameter count and FLOPs. On Sokoban,
+solution length and crate count define the grid. At most 30 of its 100
+cells are reachable, and 27 appeared across the final confirmatory
+archives (Section~\ref{sec:experimental-design}). These grids capture
+variation along the chosen descriptors, not diversity in general. Whether
+occupancy dominates the decomposition depends on the fitness scales and
+grid definitions.
+The decomposition does not compare elite quality within the same cells.
+
+\paragraph{What the saved records can recover.}
+Archive traces summarize the state of the archive at each search step,
+and final archives retain only surviving elites. Neither records all
+parent selections or proposals. The release includes aggregate edit
+counts derived from the private LLM reference records, but not a full
+history for comparing proposal novelty or parent reuse across arms
+(Section~\ref{sec:archive-diagnostics}). Trace-based reanalysis does not
+require API access. The release excludes raw model responses, so it
+cannot replay the original search offline. A fresh run of the same
+configuration requires the pinned API
+snapshot, which the provider may retire. Even while it is available,
+stochastic responses may lead to a different search trajectory.

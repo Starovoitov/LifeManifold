@@ -1,0 +1,27 @@
+\begin{abstract}
+A comparison in quality-diversity (QD) search cannot isolate the contribution
+of a large language model (LLM) if it changes both the candidate generator and
+the surrounding search policy. In a preregistered MAP-Elites study, we compare
+target selection, prompt information, candidate generation, and LLM-call
+allocation in two benchmark configurations selected through feasibility
+screening: NAS-Bench-201 with stored CIFAR-10 validation accuracy, and
+Sokoban level generation from PCG Benchmark. Each contrast uses 20 matched
+seeds per task, with Holm correction within prespecified families. The
+primary endpoint is QD-score area under the curve (AUC) over 200 search
+proposals.
+With prompts that omit live parent metrics,
+uniform frontier target selection yields higher AUC than minimum-fitness
+selection on both tasks. With uniform target selection, adding live parent metrics
+improves AUC on Sokoban; the NAS comparison is inconclusive. The tested
+LLM generator (GPT-4o mini at temperature 0.2) trails one-step genetic
+mutation on both tasks and random generation on NAS; its comparison with
+random generation on Sokoban is inconclusive. The selector gap in mean
+AUC is nearly half the LLM--mutation gap on NAS and larger than that
+gap on Sokoban. A median-based policy that uses both the LLM and mutation
+attains higher AUC than a static LLM-only policy on both tasks. Under
+the same 200-call cap, it completes, on average, 96.4 fewer calls per
+run on NAS and 16.3 fewer on Sokoban. The AUC gaps predominantly reflect
+occupancy on the chosen descriptor grids. To attribute a difference to
+the generator, evaluations should hold the surrounding search policy
+fixed and include random and simple mutation baselines.
+\end{abstract}

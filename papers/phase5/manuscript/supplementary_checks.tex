@@ -1,0 +1,61 @@
+\section{Additional NAS Checks and Resource Axes}
+\label{app:additional-checks}
+
+\subsection{Paired summaries for the additional NAS checks}
+
+Table~\ref{tab:additional-nas-checks} summarizes the second-model and
+initialization-size checks. Each uses 10 matched seed pairs, separate
+from the confirmatory seeds and from the other check. In the
+second-model check, the mean AUCs for uniform target selection were
+1049.9 without live metrics and 1093.0 with them; the corresponding
+minimum-fitness means were 902.8 and 904.6. Block D pairs on seed but
+does not match the realized starting archive, since its intervention
+changes the initialization. Each of the 50 candidates in the larger
+initialization is a one-edge mutation of a fresh uniform draw, not a
+descendant of a selected elite. The mutation preserves uniformity:
+every architecture has the same number of equally likely one-edge
+predecessors. Block D therefore compares two sample
+sizes for uniform initialization, not two initialization generators
+at a common sample size.
+
+\begin{table}[ht]
+\centering
+\caption{Paired QD-score AUC differences in the additional NAS checks.
+The interaction is the live-metrics effect under minimum-fitness minus
+the live-metrics effect under uniform target selection. Raw $p$ values
+are the reported, unadjusted two-sided Wilcoxon values; no row enters
+any confirmatory family. Terminal is the mean paired difference in
+terminal QD-score.}
+\label{tab:additional-nas-checks}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Contrast & AUC mean & AUC median & Positive pairs & Raw $p$ & Terminal \\
+\midrule
+\multicolumn{6}{@{}l}{\textit{Second-model check}} \\
+Minimum-fitness $-$ uniform & $-147.0$ & $-158.4$ & 0/10 & 0.00195 & $-204.6$ \\
+Live metrics $-$ no live metrics & $+43.1$ & $+27.9$ & 8/10 & 0.084 & $+46.1$ \\
+Interaction & $-41.3$ & $-28.8$ & 3/10 & 0.131 & $-37.6$ \\
+\addlinespace
+\multicolumn{6}{@{}l}{\textit{Initialization-size sensitivity}} \\
+50 $-$ 20 initialization proposals & $+194.8$ & $+278.0$ & 8/10 & 0.0195 & $+158.7$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Completed-call index}
+
+At each positive completed-call count we retained the last archive
+score observed at that count, including any intervening mutation
+proposals. We excluded all points at zero calls and computed the
+average trapezoidal area over the remaining curve. Runs with no LLM
+calls have no completed-call AUC. This view does not count retried HTTP
+requests, and its horizon is each run's own realized call count.
+On the static arms each search proposal advanced the call count once,
+so the proposal- and call-indexed AUCs match. For the median-based
+arms, switching from proposals to completed calls changed the mean
+per-run AUC from 1210.12 to 1212.64 on NAS and from 10.66 to 10.82 on
+Sokoban. These are descriptive changes of axis, not comparisons over
+a shared realized call horizon. The registered F-C contrast uses the
+proposal-indexed outcome only.

@@ -1,0 +1,128 @@
+\section{Archive and Repair Diagnostics}
+\label{sec:archive-diagnostics}
+
+We use the saved traces and run summaries to describe where QD-score
+differences arise. These exploratory diagnostics do not enter the
+confirmatory analysis and do not identify causal mechanisms.
+
+\subsection{Occupied cells and elite fitness}
+
+At each recorded search proposal, QD-score can be written as $N\bar f$,
+where $N$ is the number of occupied cells and $\bar f$ is the mean
+fitness of their elites. For two matched runs $a$ and $b$, we split the
+score difference symmetrically:
+\[
+q_a-q_b =
+\underbrace{(N_a-N_b)\frac{\bar f_a+\bar f_b}{2}}_{\text{occupancy term}}
++
+\underbrace{(\bar f_a-\bar f_b)\frac{N_a+N_b}{2}}_{\text{mean-fitness term}}.
+\]
+We average each term over the same post-initialization proposal
+intervals and matched seeds as the primary AUC. The resulting terms
+sum to the mean paired AUC difference. This is an accounting identity,
+not a partition of causal effects. In particular, the mean-fitness
+term compares averages over the sets of occupied cells, which may
+differ between arms; it is not a comparison of fitness in the same
+cells. The balance of the terms is specific to the score definition:
+adding a constant to all elite fitnesses would change the occupancy
+term, even if the archives stayed the same.
+
+\begin{table}[t]
+\centering
+\caption{Descriptive components of the mean paired QD-score AUC
+differences, in the same subtraction order as
+Table~\ref{tab:confirmatory-contrasts}. Entries are in task-specific
+QD-score units and are rounded independently.}
+\label{tab:archive-decomposition}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{NAS-Bench-201} & \multicolumn{2}{c}{Sokoban} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Contrast & Occupancy & Mean fitness & Occupancy & Mean fitness \\
+\midrule
+Minimum-fitness $-$ uniform & $-140.85$ & $-12.33$ & $-3.93$ & $-0.29$ \\
+Live metrics $-$ no live metrics & $+41.34$ & $-0.03$ & $+1.08$ & $+0.05$ \\
+LLM $-$ mutation & $-301.87$ & $-20.55$ & $-2.84$ & $-0.19$ \\
+LLM $-$ random & $-251.12$ & $-15.72$ & $+0.26$ & $+0.01$ \\
+Median-based $-$ static & $+137.59$ & $+10.48$ & $+0.88$ & $+0.07$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The occupancy term was larger in magnitude in all ten comparisons
+(Table~\ref{tab:archive-decomposition}). On both tasks, differences
+in QD-score AUC thus mostly reflect how many cells the arms filled
+and how early they filled them. This is especially relevant on NAS,
+where each new occupied cell adds the full validation accuracy of its
+elite, while improving an existing elite adds only the change in
+accuracy. On these score scales, QD-score AUC behaves much like
+coverage AUC, although it still weights occupied cells by elite fitness.
+Directly integrating occupied-cell counts gives mean differences with
+the same signs in all ten contrasts. This does not mean elites did not
+improve: on NAS, mutation made 39.95 successful replacements per run on
+average, versus 11.85 with the LLM reference. Appendix~\ref{app:review-diagnostics}
+reports both diagnostics on the chosen descriptor grids.
+
+With no live parent metrics,
+uniform selection ended with 12.75 occupied cells on average on NAS and
+12.10 on Sokoban, versus 10.60 and 6.25 under minimum-fitness selection.
+The median-based policy ended with 15.20 on NAS and 13.40 on Sokoban,
+compared with 12.75 and 12.10 for the static reference. At most 30
+Sokoban cells are reachable. On NAS, mutation had the highest mean
+terminal occupancy (18.00 cells); random generation reached 16.55
+and the LLM reference 12.75. No confirmatory NAS run filled all 21
+reachable cells (Section~\ref{sec:experimental-design}). These counts
+refer to the fixed archive grids, not to the number of distinct
+genotypes evaluated.
+
+On Sokoban, the small positive mean AUC difference for LLM minus random
+was mostly in the occupancy term ($+0.26$). At the final proposal,
+random occupied 12.50 cells on average versus 12.10 for the LLM, and
+both terms were negative in the LLM-minus-random direction ($-0.33$
+for occupancy and $-0.08$ for mean fitness). This describes the
+change in sign between the two outcome summaries; it does not change
+the inconclusive confirmatory result.
+
+\subsection{Edit distances and repair}
+
+Using the original private call records for the F-B LLM reference, we
+matched the parent genotype in each rendered prompt to its accepted
+response. More than one element changed in 2,044 of 4,000 proposals on
+NAS (51.1\%) and 1,690 of 4,000 on Sokoban (42.25\%) before repair.
+After Sokoban repair, 3,429 resulting grids (85.7\%) differed from
+their parent by more than one tile. Repair also returned 420 proposals
+(10.5\%) to their exact parent grid, although none matched the parent
+before repair; those evaluations rescored the unchanged parent.
+Table~\ref{tab:llm-edit-counts} gives the full counts by edit category.
+The comparison with one-step mutation does not hold locality fixed;
+these counts do not show that edit distance caused the AUC differences.
+
+On Sokoban, the same repair rule changed 0.86 tiles per search
+proposal in the LLM reference, 1.04 with mutation, and 9.99 with random
+generation. Of 4,000 search proposals per arm, 1,985, 2,228, and 886,
+respectively, were playable (49.6\%, 55.7\%, and 22.2\%). We excluded
+the 20 random initialization proposals per seed by replaying only
+initialization with the frozen evaluator and grid, verifying the
+initialization traces and archive hashes, and subtracting the recorded
+initialization counts from the full-run totals. The tile counts compare
+proposed and repaired grids, not parents and offspring. Random grids
+underwent substantially more repair. Since the confirmatory generator
+comparison held repair fixed, these diagnostics do not isolate its
+contribution to the AUC differences. Playability is not an archive
+insertion criterion: a structurally valid level below the playability
+threshold can occupy a cell, and a level with no reported solution
+receives a length of zero. The low playability rate of random proposals
+therefore need not translate into a correspondingly low QD-score.
+
+The released traces record archive summaries, and final archives retain
+only surviving elites. The release includes the derived LLM edit counts,
+not the rendered prompts or accepted responses used to compute them.
+It does not contain a proposal-level history across all generators, so
+we cannot compare unique or repeated proposals between the LLM and random
+arms from the released records. Nor does the larger occupancy term
+distinguish broader sampling from more productive edits. For future
+mechanism analyses, log each proposal and selected parent, with hashes
+before and after repair, edit distances, and flags for playability,
+fallback, and insertion.

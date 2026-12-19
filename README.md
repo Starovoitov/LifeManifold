@@ -79,13 +79,16 @@ uv run python -m worldspace \
 ## Analyze saved Phase 4 runs
 
 The descriptive analysis reads the local Phase 4 release and prints
-arm means, paired bootstrap intervals, and call accounting as JSON.
-It does not launch runs, access raw call logs, or recompute Wilcoxon or
-Holm. Use the already-collected release as input:
+arm means, paired bootstrap intervals, and call accounting as JSON
+without launching runs or accessing raw logs. The separate inference
+script verifies Wilcoxon and Holm against the frozen inspection records:
 
 ```bash
 uv run python scripts/confirmatory_descriptives.py artifacts/phase4/release
 ```
+
+For inference verification, use the pinned SciPy environment in the
+[reanalysis guide](docs/PHASE4_REANALYSIS.md).
 
 To generate both trajectory figures and the NAS grid maximum, also pass
 the compact feasibility lookup table and its frozen bin edges:
@@ -123,11 +126,14 @@ New local releases built with `python3 scripts/build_phase4_release.py --output 
 include these scripts and dependency files together under `analysis/`.
 The search-only replay still needs the LifeManifold source on `PYTHONPATH`
 and the frozen Sokoban grid.
+See the [one-command reanalysis guide](docs/PHASE4_REANALYSIS.md) for the
+locked environment, checksum manifest, and optional inputs.
 
 ## Documentation
 
 | Start here | |
 | --- | --- |
+| [Phase 5 manuscript](papers/phase5/README.md) | Controlled attribution study and reproducibility notes |
 | [Architecture](docs/ARCHITECTURE.md) | Package map, two CLI paths |
 | [MAP-Elites](docs/MAPELITES.md) | Illuminator, archives, schedulers |
 | [WorldSpace](docs/WORLDSPACE.md) | Simulator, `WorldSpec`, generators |

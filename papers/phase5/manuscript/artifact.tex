@@ -1,0 +1,65 @@
+\section{Artifact and Reproducibility}
+\label{sec:artifact}
+
+\paragraph{Release contents.}
+The reanalysis artifact contains 420 run records: 340 distinct runs and
+80 copies of the common reference. It includes run and study manifests,
+frozen run lists, summaries, proposal traces, final archives, prompt
+templates, sanitized call metadata, and version-pinned analysis code.
+The metadata retain model identifiers, reported token usage, latency, and
+prompt-template hashes. The release includes the derived F-B LLM edit
+histograms, not the rendered requests and raw responses used to compute
+them. This keeps private provider payloads out of the release.
+% Add the anonymized supplementary link and permanent archive DOI once assigned.
+
+\paragraph{Reanalysis.}
+The accompanying scripts reproduce arm means, paired AUC differences,
+and descriptive bootstrap intervals from the saved summaries. They also
+reconstruct the archive decomposition and resource views, including
+completed-call AUC, and exclude copies of the reference from the resource
+totals. The scripts recompute the signed-rank $p$-values and Holm
+decisions in Table~\ref{tab:confirmatory-contrasts} and verify them
+against the frozen confirmatory report's full-precision records. The
+additional NAS checks are verified separately and do not enter Holm.
+The scripts also recompute coverage AUC, successful within-cell
+replacements, and the per-run completed-call distributions.
+One command runs the reanalysis and checks the package's SHA-256 file
+manifest. The documented environment uses Python 3.12 with pinned
+NumPy and SciPy versions. The package includes the MIT notice for the
+analysis code.
+
+Table~\ref{tab:reanalysis-inputs} distinguishes inputs held separately
+from the packaged inputs. The anytime figures
+(Figures~\ref{fig:generator-allocation-anytime} and~\ref{fig:block-a-anytime})
+use saved proposal traces; only the NAS ceiling line requires the lookup.
+For search-only Sokoban repair and playability, the script replays the
+seeded random initialization, verifies its traces and archive hashes,
+and subtracts its counts from the run totals. The distributed edit
+histograms can be inspected without access to the private call records,
+but cannot be regenerated from the packaged inputs. None of these
+analyses needs an LLM API key.
+
+\begin{table}[ht]
+\centering
+\caption{Inputs beyond the saved summaries, traces, and analysis code
+required to regenerate particular diagnostics.}
+\label{tab:reanalysis-inputs}
+\small
+\begin{tabular}{@{}p{0.29\linewidth}p{0.68\linewidth}@{}}
+\toprule
+Diagnostic & Additional inputs \\
+\midrule
+Primary tests, coverage, replacements, call counts & None \\
+Exact NAS ceiling & Compact NATS-Bench validation-accuracy lookup and frozen NAS bin edges (separate) \\
+Search-only Sokoban repair and playability & Frozen Sokoban bin edges, native runner (including repair), and pinned PCG Benchmark evaluator (separate) \\
+F-B LLM edit distances & Private call records and native parsers and repair (not bundled); aggregate histograms are included \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Rerunning search.}
+The templates document how requests were constructed, not how the
+model answered them. The artifact supports reanalysis, not exact offline
+replay of the original LLM trajectories. A fresh run depends on the
+pinned API snapshot and may follow a different trajectory
+(Section~\ref{sec:limitations}).

@@ -1,0 +1,122 @@
+\section{Prompt Templates}
+\label{app:prompt-templates}
+
+These are the fixed templates used in the confirmatory runs. Braced
+fields are filled with the selected parent's genotype or metrics at
+runtime. The system prompt is shared between the two user templates on
+each task.
+
+\subsection{NAS-Bench-201}
+
+\subsubsection{System prompt}
+\begin{Verbatim}[fontsize=\small,breaklines=true]
+You edit discrete convolutional cells.
+
+A cell is a directed acyclic graph with 4 nodes and 6 edges.
+Edge order is fixed and must not be reordered:
+1. node 1 from node 0
+2. node 2 from node 0
+3. node 2 from node 1
+4. node 3 from node 0
+5. node 3 from node 1
+6. node 3 from node 2
+
+Each edge uses exactly one operation from this closed list:
+- none
+- skip_connect
+- nor_conv_1x1
+- nor_conv_3x3
+- avg_pool_3x3
+
+Return only one JSON object of this shape:
+{"ops":["op","op","op","op","op","op"]}
+
+Replace each placeholder op with one name from the list. No other keys.
+No commentary, no markdown, no extra fields.
+\end{Verbatim}
+
+\subsubsection{User prompt without live metrics}
+\begin{Verbatim}[fontsize=\small,breaklines=true]
+Parent cell as a JSON object with six operations in the edge order above:
+{parent_json}
+
+Propose a neighboring cell: change one or more operations. Returning the parent unchanged is not useful. Return the ops JSON object only.
+\end{Verbatim}
+
+\subsubsection{User prompt with live metrics}
+\begin{Verbatim}[fontsize=\small,breaklines=true]
+Parent cell as a JSON object with six operations in the edge order above:
+{parent_json}
+
+Parent search metrics for that cell only (not a goal to maximize here):
+parent_valid_accuracy={parent_valid_accuracy}
+parent_log_params={parent_log_params}
+parent_log_flops={parent_log_flops}
+
+Propose a neighboring cell: change one or more operations. Returning the parent unchanged is not useful. Return the ops JSON object only.
+\end{Verbatim}
+
+\subsection{Sokoban}
+
+\subsubsection{System prompt}
+\begin{Verbatim}[fontsize=\small,breaklines=true]
+You edit 5 by 5 Sokoban tile grids with no border.
+
+Each cell is exactly one integer from this closed list:
+- 0 solid
+- 1 empty
+- 2 player
+- 3 crate
+- 4 target
+
+A playable puzzle has exactly one player, at least one crate, the same number of targets as crates, and can be solved by pushing crates onto targets. Prefer a layout that needs at least ten pushes.
+
+Return only one JSON object of this shape:
+{"grid":[[t,t,t,t,t],[t,t,t,t,t],[t,t,t,t,t],[t,t,t,t,t],[t,t,t,t,t]]}
+
+Replace each placeholder t with an integer from 0 to 4. No other keys.
+No commentary, no markdown, no extra fields.
+\end{Verbatim}
+
+\subsubsection{User prompt without live metrics}
+\begin{Verbatim}[fontsize=\small,breaklines=true]
+Parent grid as a JSON object:
+{parent_json}
+
+Propose a neighboring grid: change one or more tiles. Returning the parent unchanged is not useful. Return the grid JSON object only.
+\end{Verbatim}
+
+\subsubsection{User prompt with live metrics}
+\begin{Verbatim}[fontsize=\small,breaklines=true]
+Parent grid as a JSON object:
+{parent_json}
+
+Parent metrics for that grid only (no QD or cohort stats):
+parent_fitness={parent_fitness}
+parent_measure_0={parent_measure_0}
+parent_measure_1={parent_measure_1}
+parent_playable={parent_playable}
+
+Propose a neighboring grid: change one or more tiles. Returning the parent unchanged is not useful. Return the grid JSON object only.
+\end{Verbatim}
+
+% Enable only in the non-anonymous build: these hashes identify the registered files.
+\ifdefined\PhaseFiveShowPromptHashes
+\subsection{Registered SHA-256 digests}
+
+The digests are computed from the original template files, not from
+rendered prompts or from the PDF.
+
+\noindent NAS-Bench-201 system prompt:\par
+{\small\ttfamily 373ecefdfb040e7b8a5cbc79ff400522cc509512c68f071209522c066cbe3b00}\par
+\noindent NAS-Bench-201 user prompt without live metrics:\par
+{\small\ttfamily 95e192f17552450d616bde1ff7e95fc1bf1b76dcb204d563d4ab56cd7f0ae1e5}\par
+\noindent NAS-Bench-201 user prompt with live metrics:\par
+{\small\ttfamily a96af227263d9ae41fb49d903c6443590414b626588c8d658a43a865bc0d4233}\par
+\noindent Sokoban system prompt:\par
+{\small\ttfamily 50baddc3d9cb159fded244938dce2253e83818b5c6b4fd9e90b204a2e6b8e687}\par
+\noindent Sokoban user prompt without live metrics:\par
+{\small\ttfamily 874cf140f29192b8ee193eb6922738c4ca7e623f9455ba5754f14d0b401b7584}\par
+\noindent Sokoban user prompt with live metrics:\par
+{\small\ttfamily caf5778b9390aa334437bdbb595221d159d0616fbaa616df800a8b243edda694}\par
+\fi

@@ -1,0 +1,180 @@
+\section{Tasks and Experimental Design}
+\label{sec:experimental-design}
+
+\subsection{Benchmark tasks}
+
+\paragraph{NAS-Bench-201.}
+An architecture is a cell with four nodes and six directed edges. Each
+edge can use one of five operations, giving $5^6=15{,}625$ genotypes
+\citep{dong2020nasbench201}. We evaluate candidates by table lookup in
+the topology search space of NATS-Bench \citep{dong2022natsbench}; no
+networks are trained during search. Fitness is the stored CIFAR-10
+validation accuracy in percent (\texttt{cifar10-valid}, \texttt{x-valid}),
+averaged across the available training trials after 200 epochs.
+Neither test accuracy nor other datasets enter the search or prompts.
+The archive uses a fixed $20\times20$ equal-width grid over
+$\log_{10}(\text{parameter count})$ and $\log_{10}(\text{FLOPs})$.
+These descriptors distinguish architectures by model size and
+operation count. We set the grid limits from the full lookup table
+before the LLM pilots and retained the grid in the protocol.
+The descriptors are strongly correlated: exactly 21 of the 400 cells
+are reachable. The largest cell contained 15.6\% of genotypes, below
+the prespecified 50\% concentration threshold. Occupancy therefore
+measures diversity on these two axes, not architectural diversity in
+general. At full reachable coverage, QD-score can improve only through
+higher elite fitness. A descriptive check of the saved traces found that
+none of the 140 distinct confirmatory NAS runs reached all 21 cells
+(maximum: 20), so QD-score AUC can reflect both filling cells and
+improving elites. Repair is the identity operation.
+
+\paragraph{Sokoban.}
+We use the \texttt{sokoban-v0} task from PCG Benchmark
+\citep{khalifa2025pcgbenchmark}, package version 0.1.0 at upstream commit
+\texttt{cd0f55b}. A level is a $5\times5$ grid of walls,
+floor tiles, player, crates, and targets. Fitness is the benchmark's
+scalar quality score, not a binary feasibility flag. The fixed
+$10\times10$ equal-width archive grid uses solution length (binning
+limits $[0,34]$, with zero if the evaluator reports no solution) and
+crate count (binning limits $[1,3]$). Before evaluation, every arm,
+including the random initializer, applies the same
+\texttt{structural\_counts} repair. It enforces one player and equal
+numbers of crates and targets (one to three), then carves paths from
+the player toward the crates and targets deterministically. This does
+not guarantee a solution. The path step clears walls along grid paths
+without moving the player, crates, or targets. The three possible crate counts occupy three
+columns, so at most 30 of the 100 cells can be reached. Across the final
+confirmatory archives, we observed 27 distinct cells, not an exhaustive
+count of reachable cells.
+
+\subsection{Task selection}
+
+Before preregistration, we screened task configurations for consistent
+evaluation, schema-valid LLM proposals without reliance on fallback,
+and distinguishable archive occupancy in two genetic runs, one per
+selector. The NAS archive configuration passed as screened. On Sokoban,
+identity repair yielded a constant solution-length descriptor, so we
+retained \texttt{structural\_counts} with a recalibrated grid; Zelda did
+not qualify. Both retained configurations passed the overlap screen
+(Appendix~\ref{app:feasibility}), which favored tasks with distinguishable
+selector behavior but did not select for either direction of the QD-score
+effect. The confirmatory selector comparisons apply to these screened
+settings and do not estimate how often selector effects occur elsewhere.
+
+\subsection{Search operators and prompts}
+
+Random generation ignores the selected parent and draws each edge
+operation on NAS and each tile type on Sokoban independently and uniformly.
+One-step genetic mutation picks an edge or tile uniformly and replaces it
+with a uniformly chosen different value. This is one edit \emph{before}
+repair: Sokoban repair can change additional tiles in any arm, including
+random generation. We compare the LLM with this particular operator,
+without calibrating their edit distances. The Sokoban runner records
+repair and playability over the full run. For the exploratory generator
+diagnostics, we subtract the initialization contribution
+(Section~\ref{sec:archive-diagnostics}). The frontier consists of
+occupied cells that share an edge with at least one empty cell
+(Section~\ref{sec:background}). Uniform frontier target selection samples
+one of these cells uniformly. Minimum-fitness frontier target selection
+chooses the lowest-fitness elite in the same pool, breaking ties by the
+smallest cell index. If the frontier is empty, both use all occupied cells.
+
+The two prompt channels share a task-specific system prompt. Both user
+templates pass the selected parent's genotype in JSON and ask the model
+to edit it locally by changing one or more operations or tiles, without
+enforcing an edit-distance limit or providing few-shot examples.
+The NAS live template labels the parent's validation accuracy and
+log-scale parameter and FLOP counts as \texttt{parent\_valid\_accuracy},
+\texttt{parent\_log\_params}, and \texttt{parent\_log\_flops}. On Sokoban,
+the model sees \texttt{parent\_fitness}, \texttt{parent\_measure\_0},
+\texttt{parent\_measure\_1}, and \texttt{parent\_playable}. The two
+numbered fields contain solution length and crate count, respectively,
+but the prompt does not identify their meanings. Neither live template
+supplies population statistics or other archive entries.
+Appendix~\ref{app:prompt-templates} gives the full prompt templates.
+
+\subsection{Experimental blocks and execution}
+\label{sec:execution}
+
+Table~\ref{tab:experimental-arms} lists the arms on each task. Block A
+crosses target selection and prompt channel with a static LLM generator.
+Blocks B and C reuse the same uniform, no-live-metrics LLM runs from A.
+This yields seven distinct runs per task and seed, 280 confirmatory runs
+in total. The 420 stored traces count those runs, 80 copies of the reference
+traces, 40 second-model runs, and 20 initialization-sensitivity runs.
+Block C has no separate early-spend arm: allocating one call to
+each of the first 200 proposals is identical to static allocation at this
+horizon and cap.
+
+\begin{table}[t]
+\centering
+\caption{Experimental arms on each task. Reused entries point to the same
+seed-level runs as the reference in Block A; they do not add replicates.}
+\label{tab:experimental-arms}
+\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.08\linewidth}p{0.21\linewidth}p{0.20\linewidth}p{0.15\linewidth}p{0.22\linewidth}@{}}
+\toprule
+Block & Generator & Target selection & Live metrics & Call allocation \\
+\midrule
+A & LLM & Uniform & No & Static (reference) \\
+A & LLM & Minimum-fitness & No & Static \\
+A & LLM & Uniform & Yes & Static \\
+A & LLM & Minimum-fitness & Yes & Static \\
+B & LLM & Uniform & No & Static (reuse A) \\
+B & One-step mutation & Uniform & N/A & N/A \\
+B & Random & Uniform & N/A & N/A \\
+C & LLM & Uniform & No & Static (reuse A) \\
+C & LLM or mutation & Uniform & No & Median-based \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The pre-data protocol specified seeds 301001--301020, a 20-proposal
+random initialization, and 200 search proposals per run. These seeds
+do not overlap with the feasibility pilots or the separate NAS checks
+(303001--303010 for the second model, 304001--304010 for Block D).
+Matching uses the local search seed and verified starting archive;
+the seed is not sent to the LLM API and does not pair its random draws.
+The protocol fixed temperature at $0.2$, left \texttt{top\_p} at the provider default, and
+limited responses to 350 output tokens. If no schema-valid genotype is
+produced after the initial attempt and up to two retries, the runner uses
+one-step mutation of the selected parent in that slot, followed by the
+task's usual repair. No confirmatory LLM arm used this fallback
+(0\% in each arm); for F-B this was 0 of 4,000 scheduled LLM slots per task.
+The protocol kept completed runs even when they used a fallback. If any
+run aborted, it called for replacing all arms for that seed within the
+block and task with runs at the next overflow seed. All analyzed
+confirmatory sets were complete at the original 20 seeds. Each family's
+first-inspection record references its frozen run manifest; the inspection
+log has one-second resolution.
+
+\paragraph{Deviations and clarifications.}
+\begin{description}
+\item[Model alias.] The runner requested \texttt{gpt-4o-mini-2024-07-18}
+directly instead of the \texttt{gpt-4o-mini} alias. All successful
+responses matched the required snapshot.
+\item[Live prompt fields.] The frozen NAS template supplies log-scale
+parameter and FLOP counts. The Sokoban template includes a Boolean
+playability flag ($\text{quality}\geq1$) not enumerated in the protocol
+prose, but the executed template matches the hash recorded before data
+collection.
+\item[Block D initializer.] The protocol called the 50-proposal
+initializer genetic. It mutates one edge of each fresh uniform random
+architecture without using an archive elite. This preserves the uniform
+distribution, so Block D compares initialization sizes, not distinct
+initialization distributions (Appendix~\ref{app:additional-checks}).
+\item[Second-model parse-rate pilot.] The saved records do not separately
+document the 20-proposal pilot specified for this NAS check.
+\end{description}
+
+\paragraph{Additional NAS checks.}
+The second-model check repeats Block A on ten separate seeds with
+the request alias \texttt{gpt-4o} (observed snapshot
+\texttt{gpt-4o-2024-08-06}). Block D (initialization-size sensitivity)
+uses another ten seeds. It compares 20 uniformly distributed
+initialization proposals with 50. Both arms make 200 search proposals,
+but the larger initialization uses 30
+extra evaluations (250 versus 220 in total). The post-initialization AUC
+does not charge for these extra evaluations. Neither check enters the
+confirmatory families.

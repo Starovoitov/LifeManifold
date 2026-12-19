@@ -1,7 +1,7 @@
 """Reproduce the confirmatory section's descriptives from the Phase 4 release.
 
-This script does not perform Wilcoxon tests or Holm corrections. Those
-decisions and raw p-values are transcribed from the frozen Phase 4 report.
+Use confirmatory_inference.py to verify signed-rank p-values and Holm
+decisions separately.
 """
 
 import argparse
@@ -229,8 +229,6 @@ def main():
     parser.add_argument("--nas-grid", nargs=2, type=Path, metavar=("TABLE", "EDGES"),
                         help="Compact NAS validation table and frozen bin edges")
     args = parser.parse_args()
-    if args.allocation_figure and not args.nas_grid:
-        parser.error("--allocation-figure requires --nas-grid TABLE EDGES")
     datasets = {domain: load_runs(args.release, domain, short) for domain, (short, _) in DOMAINS.items()}
     output = {domain: descriptives(runs) for domain, runs in datasets.items()}
     ceiling = nas_grid_ceiling(*args.nas_grid) if args.nas_grid else None

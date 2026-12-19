@@ -1,0 +1,139 @@
+\section{Background and Related Work}
+\label{sec:background}
+
+\subsection{Quality-diversity archives and search trajectories}
+
+Quality-diversity optimization seeks a collection of high-performing solutions
+with different properties, rather than a single best solution
+\citep{pugh2016qd}. MAP-Elites discretizes a space of user-defined descriptors
+into cells and stores the best candidate seen in each occupied cell, its
+\emph{elite} \citep{mouret2015mapelites}. In our setting, \emph{target
+selection} chooses an archive cell whose elite, if present, supplies the
+parent. A \emph{frontier} cell is an occupied cell sharing an edge with at
+least one empty cell. The target cell supplies the parent, not the
+destination of the offspring: the offspring's own descriptors determine
+the cell in which it competes. Target selection, candidate generation,
+and archive updates are thus distinct operations, consistent with the
+modular view of QD algorithms developed by \citet{cully2018modular}.
+
+Coverage measures the fraction of occupied cells. Because it ignores elite
+quality, we use QD-score instead: the sum of elite fitness over the
+occupied cells of a fixed archive grid \citep{pugh2016qd}. Both fitness
+functions are nonnegative:
+CIFAR-10 validation accuracy in percent for NAS and a quality score in
+$[0,1]$ for Sokoban. Thus filling an empty cell cannot lower the QD-score,
+and no fitness shift is needed.
+
+The terminal score does not distinguish runs that build equally good
+archives at different speeds. \citet{tjanaka2022qdauc} propose measuring the
+area under the QD-score trajectory indexed by evaluations. Our
+proposal-indexed QD-score AUC uses the trapezoidal area divided by the
+number of intervals between the retained post-initialization scores
+(199 for 200 scores). This averages over proposals without rescaling
+fitness or archive size. IOHanalyzer also
+supports area-based summaries in optimization benchmarking, but integrates
+empirical distribution functions of benchmark performance, not QD-score
+trajectories \citep{wang2022iohanalyzer}. A common proposal horizon matches
+opportunities to propose candidates. Proposal and evaluation counts
+coincide in our runs, but equal proposal counts do not imply equal model
+call counts, token use, or cost.
+
+\subsection{Language models in quality-diversity search}
+
+Evolution through Large Models (ELM) uses a model that proposes code edits
+to evolve Sodarace walkers in MAP-Elites \citep{lehman2024elm}. The archive
+starts from a hand-designed seed program. The study compares seed programs
+and pretrained versus fine-tuned code-edit models using measures including
+archive coverage and QD-score. OpenELM is an open-source implementation
+of ELM \citep{carperaiopenelm}. The variation across hand-designed seeds in
+Sodarace illustrates why we match initial archives when testing a change
+to the generator.
+
+The choice of examples is itself a search decision. Language model
+crossover (LMX) generates offspring by prompting a model with multiple
+text-representable genotypes \citep{meyerson2024lmx}. Its MAP-Elites
+sentiment experiment contrasts random and nearby elite sampling with
+generation from fixed seeds. In-context QD also samples multiple elites,
+provides a query for desired descriptor values, and ablates prompt
+information such as fitness and descriptors \citep{lim2024incontextqd}.
+Our prompt contrast asks a narrower question: both variants supply one
+selected parent's representation; only one supplies its live measurements.
+
+What the model does apart from generation also matters. QDAIF uses
+language models for both variation and evaluation of creative writing and
+compares against non-QD controls \citep{bradley2024qdaif}. Our task
+evaluators are fixed and do not use LLM feedback. LLMatic instead uses
+separate archives for architectures and for prompts and sampling
+temperatures \citep{nasir2024llmatic}. Its CIFAR-10 ablations examine those
+archives and the use of mutation and crossover; its NAS-Bench-201 benchmark
+compares complete NAS systems by test accuracy.
+
+\begin{table}[t]
+\centering
+\caption{Selected comparisons in prior work. The budget column reports the
+search budget or the replication count as stated for each comparison; it
+does not imply equal computational cost.}
+\label{tab:prior-comparisons}
+\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.14\linewidth}p{0.25\linewidth}p{0.16\linewidth}p{0.19\linewidth}p{0.13\linewidth}@{}}
+\hline
+Study & Comparison & Shared setting & Budget or replication & Reported metric \\
+\hline
+LMX sentiment \citep{meyerson2024lmx} &
+Random or nearby elite sampling versus fixed-seed LMX &
+Sentiment objective and LMX operator &
+2,500 evaluations (search); 2,500 offspring (control) &
+QD-score \\
+LLMatic \citep[Table~1]{nasir2024llmatic} &
+LLMatic versus random search, GENIUS, DARTS, and $\Lambda$-DARTS &
+NAS-Bench-201 search space and datasets &
+LLMatic: 20 generations, 100 cells per generation &
+Test accuracy \\
+In-context QD \citep{lim2024incontextqd} &
+In-context QD versus uniform random sampling and iso-line MAP-Elites &
+Tasks, grid resolution, and search horizon &
+10 candidates per batch, 1,000 generations &
+QD-score, occupied cells, max fitness \\
+PCG Benchmark \citep[Appendix~A]{khalifa2025pcgbenchmark} &
+Few-shot LLMs, constructive generator, and search-based baselines &
+Benchmark tasks and quality criteria &
+100 independent runs per method (replication) &
+Feasible and distinct feasible levels \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:prior-comparisons} illustrates the distinction between
+benchmarking complete methods and varying a particular operation. For
+example, LLMatic's benchmark ranks complete NAS methods, whereas the two
+LMX search variants compare which parents to sample using the same
+generator. We share LLMatic's NAS-Bench-201 search space but evaluate how
+the QD archive develops, rather than comparing architectures by test
+accuracy. On Sokoban we compare generators and call allocation policies
+within a common MAP-Elites design, rather than comparing standalone level
+generation systems as in the PCG Benchmark.
+
+\subsection{Attributing differences between algorithm configurations}
+
+Tracing performance differences to individual settings has a precedent in
+algorithm configuration. \citet{fawcett2016ablation} construct an ablation
+path between two configurations. At each step they consider moving one
+remaining parameter to its target value and choose the best resulting
+configuration.
+\citet{bezerra2016component} treat operators as configurable components of
+multiobjective evolutionary algorithms, using that representation to design
+new configurations. These approaches complement general guidance on fair
+optimization benchmarks and reproducibility in evolutionary computation
+\citep{beiranvand2017benchmarking,lopezibanez2021reproducibility}.
+
+Our study uses this component-wise perspective for a different purpose:
+testing contrasts specified before the confirmatory runs rather than
+choosing a path from their observed performance. Within each task we match
+initial archives by seed and link the comparisons through a common
+reference arm. We account for multiplicity within prespecified families,
+report realized LLM use separately from the proposal budget, and keep
+feasibility evidence separate from confirmatory results. The resulting
+contrasts are conditional on what is held fixed; they do not add up to a
+decomposition of an end-to-end gain.

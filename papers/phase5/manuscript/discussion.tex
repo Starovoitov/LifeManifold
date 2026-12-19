@@ -1,0 +1,106 @@
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{What a system comparison can attribute.}
+With the same LLM and no live parent metrics, switching from uniform to
+minimum-fitness frontier selection reduced mean AUC by 153.2 on NAS,
+nearly half the 322.4 gap between the LLM and mutation. On Sokoban,
+the selector gap was larger than the generator gap (4.21 versus 3.03).
+These within-task gaps are not additive, but their scale shows why
+changing both components makes a generator comparison hard to interpret.
+
+The feasibility screen required Jaccard similarity below $0.80$ between
+the final occupied-cell sets of two genetic pilot runs, one per selector
+(Appendix~\ref{app:feasibility}). The Jaccard criterion did not use AUC
+or favor either direction. Since occupancy accounts for most of the
+observed AUC differences, the screen may have favored settings with
+larger selector effects. Different cell sets can still have the same size,
+so the screen does not guarantee a large AUC gap. The observed direction
+is informative for these settings, but neither the frequency nor the
+typical magnitude of the selector advantage is established for unscreened
+tasks. The generator ranking has a different scope: it compares specific
+operators within these chosen settings, but the Jaccard criterion did
+not select for a ranking of the LLM and mutation.
+
+\paragraph{Why match the starting archive?}
+On separate NAS seeds, starting with 50 rather than 20 random proposals
+raised mean post-initialization AUC by 194.8 in Block D
+(Section~\ref{sec:supplementary-results}). The extra 30 evaluations
+prevent an equal-budget interpretation. The result illustrates why we
+match starting archives and verify their genotype hashes, even when the
+AUC time axis excludes initialization.
+
+\paragraph{Generator and prompt hypotheses.}
+One-step mutation outperformed the tested LLM on both tasks while making
+no model calls. Random generation also outperformed the LLM on NAS;
+the comparison was inconclusive on Sokoban. On NAS, the LLM reference
+occupied fewer cells than either alternative. In the exploratory
+decomposition of the ten confirmatory AUC contrasts, occupancy was the
+larger term throughout: on these score scales, the gaps mostly reflect how
+many cells the arms filled and how early (Section~\ref{sec:archive-diagnostics}).
+This pattern occurred without any confirmatory NAS run filling all 21
+reachable cells.
+
+On NAS, about half the LLM reference proposals changed more than one
+operation, so a request for a local edit did not match the locality of
+one-step mutation. The single-parent prompt omitted broader archive
+context that might help the model propose candidates for sparsely
+sampled regions. Neither the edit counts nor the observed occupancy
+identify the effect of locality, temperature, or broader archive
+context; these choices were not independently varied. On Sokoban,
+the system prompt asked the model to prefer layouts requiring at least
+ten pushes (Appendix~\ref{app:prompt-templates}). Mutation and random
+generation had no such instruction. This preference could affect which
+regions of the solution-length axis the LLM samples, although pushes are
+not the recorded length of the solver's action sequence. We did not
+vary the instruction, so we cannot tell whether it changed coverage
+or contributed to the AUC gap.
+
+In the separate NAS check, the GPT-4o reference did not score higher
+on average than the GPT-4o mini
+reference (1049.9 versus 1062.0). Since the seeds differed and there was
+no mutation arm in that check, this is not a test of how a model swap
+would change the ranking against mutation (Section~\ref{sec:supplementary-results}).
+
+Under uniform selection, adding live parent metrics improved AUC on
+Sokoban, while the result on NAS was inconclusive. On both tasks, the
+descriptive gains were smaller under minimum-fitness than under uniform selection
+(11.6 versus 41.3 on NAS and 0.03 versus 1.13 on Sokoban;
+Section~\ref{sec:confirmatory-results}). The deterministic selector may
+revisit the same weak elite, leaving the model to propose edits in the
+same neighborhood even when it sees live metrics. The archive traces do
+not record parent reuse, and the reported edit counts cover only the
+uniform, no-live-metrics reference. This is a hypothesis, not a confirmatory interaction
+result. In-context QD also ablates fitness information, but in a prompt
+with multiple elites and a target descriptor query
+\citep{lim2024incontextqd}. Our single-parent results motivate testing
+prompt content together with how the examples are selected, not assuming
+that a prompt ablation transfers across selection policies.
+
+\paragraph{Allocation gains and the missing control.}
+At the same proposal horizon and call cap, the median-based policy attained
+higher AUC with fewer completed calls than the static policy on both tasks.
+It changed both how often the LLM was used and when. We linearly
+interpolate between the unrounded mean AUCs of the LLM-only and
+mutation-only arms, weighting mutation by its mean share of search proposals
+under the median-based policy. The interpolation is 1217.4 on NAS (48.2\%
+mutation), close to the observed 1210.1. On Sokoban it is 9.96 (8.15\%
+mutation), below the observed 10.66. These are arithmetic comparisons:
+AUC need not be linear in mutation share, and proposal order changes the
+archive from which later parents are selected. Neither the close agreement
+on NAS nor the gap on Sokoban identifies a mechanism. A follow-up could
+predetermine the same number of LLM calls for both policies and compare
+state-dependent with random placement of those calls. Matching only the
+mean call count can leave different call budgets across runs.
+
+\paragraph{Implications for evaluating LLM generators.}
+To test a generator replacement, hold the search policy fixed and include
+both random generation and simple mutation as baselines. On NAS, omitting
+random generation would have hidden a model-free alternative that
+outperformed the tested LLM. Report completed model calls alongside
+archive quality at a common proposal horizon: a shared proposal budget
+does not imply shared model use. To test explanations for a performance
+gap, log every proposal and its selected parent, including candidates
+that never enter the archive. Those records make it possible to measure
+parent reuse, repeated candidates, and edit distances rather than infer
+them from final occupancy.

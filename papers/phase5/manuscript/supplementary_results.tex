@@ -1,0 +1,95 @@
+\section{Robustness, Initialization Sensitivity, and Resource Use}
+\label{sec:supplementary-results}
+
+\paragraph{Second-model check.}
+We repeated the NAS Block A design with \texttt{gpt-4o-2024-08-06}
+on 10 separate seeds. With no live parent metrics, uniform frontier
+target selection yielded higher post-initialization QD-score AUC than
+minimum-fitness selection in all 10 pairs. The mean paired difference
+in the same subtraction order as F-A (minimum-fitness minus uniform) was
+$-147.0$, compared with $-153.2$ for the primary snapshot. The mean
+prompt contrast and interaction also had the same signs as for the
+primary snapshot, but their signs varied across the 10 pairs. The
+uniform, no-live-metrics LLM reference averaged 1049.9 with GPT-4o
+and 1062.0 with GPT-4o mini on their respective seed sets; mutation
+averaged 1384.5 on the primary seeds. Because the snapshots were run on
+different seeds, their means do not test a between-model difference.
+Neither the generator nor allocation comparisons were repeated with
+GPT-4o.
+
+\paragraph{Initialization-size sensitivity (Block D).}
+We report Block D because the protocol specified it as a sensitivity
+analysis on a separate set of 10 NAS seeds. The larger random
+initialization started search with more occupied cells on average (13.7 versus 9.9)
+and higher mean QD-score (1205.8 versus 856.4). Over the next 200 search
+proposals, it yielded a higher mean AUC (1243.7 versus 1048.8); the mean
+paired difference was $+194.8$ and was positive in 8 of 10 pairs. The
+larger-initialization arm's AUC was only 37.9 units above its mean
+starting QD-score, and the between-arm gap was smaller at the final
+proposal ($+158.7$) than on AUC. Both arms made 200 LLM calls during
+search, but the larger initialization used 250 rather than 220 total
+evaluations. Excluding the initialization proposals from the time axis
+does not remove the effect of the starting archive on AUC. The
+comparison neither isolates an occupancy effect nor holds the total
+evaluation budget fixed. Appendix~\ref{app:additional-checks} gives
+the paired summaries for both NAS checks; neither enters the
+confirmatory Holm families.
+
+\subsection{Resource accounting}
+
+Proposal and evaluation counts matched at every recorded point in the
+420 stored traces (340 distinct runs and 80 copies of the shared
+reference). Evaluation-indexed AUC therefore matches the primary
+proposal-indexed AUC after excluding initialization. Switching to
+completed calls as the time axis changed the median-based arm's mean
+AUC slightly on each task and left the static arm's mean unchanged,
+but the call horizons differ (Appendix~\ref{app:additional-checks}).
+The allocation result in
+Section~\ref{sec:confirmatory-results} therefore reports search
+performance on the proposal axis and actual completed calls separately.
+
+One-step genetic mutation attained the highest mean AUC on both tasks
+without making any LLM calls. Random generation also outperformed the
+static LLM reference on NAS without using the model. In this setup,
+the mean per-run wall time for the static LLM reference and mutation,
+respectively, was 245.3 and 3.9 seconds on NAS and 318.8 and 20.9 seconds
+on Sokoban. These times are measurements of the tested setup, not
+hardware- or provider-independent speed estimates. NAS used a local table
+lookup, while Sokoban used a local CPU evaluator with bounded A* search.
+LLM requests were served remotely; the released metadata report request
+latencies, but the records do not specify a complete host or network
+configuration for reproducing the wall times.
+
+Table~\ref{tab:phase4-resources} counts resources only once per run.
+The confirmatory runs completed 37,746 LLM calls; including the two
+additional NAS checks raises the count to 49,746 completed calls
+across 49,810 HTTP attempts, including retries. We recorded
+14,270,087 input tokens and 2,201,264 output tokens from the provider
+usage fields; earlier attempts with no returned usage contribute
+no recorded tokens. The combined totals were below the protocol
+ceilings of 90,000 completed calls and 40 million tokens.
+
+\begin{table}[t]
+\centering
+\caption{Resources by evidence tier, excluding copies of the shared
+reference. Time sums run wall times, including non-LLM arms; it is not
+elapsed study time. Estimated LLM API cost uses the protocol's
+2 September 2026 USD list rates on reported usage. All successful call
+records report zero cached input tokens, so input uses the uncached
+rate. This is not a billed total or an estimate of all compute costs.
+Totals are computed before rounding.}
+\label{tab:phase4-resources}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Run group & Unique runs & Completed calls & Total tokens & Time (h) & List cost (USD) \\
+\midrule
+Confirmatory & 280 & 37,746 & 12,569,461 & 15.28 & 2.68 \\
+Second-model check & 40 & 8,000 & 2,651,982 & 2.34 & 8.82 \\
+Initialization sensitivity & 20 & 4,000 & 1,249,908 & 1.32 & 0.26 \\
+\midrule
+Total & 340 & 49,746 & 16,471,351 & 18.93 & 11.75 \\
+\bottomrule
+\end{tabular}
+\end{table}

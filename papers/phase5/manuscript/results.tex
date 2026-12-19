@@ -1,0 +1,152 @@
+\section{Confirmatory Results}
+\label{sec:confirmatory-results}
+
+We report the registered contrasts separately for NAS-Bench-201 and
+Sokoban. The primary outcome is proposal-indexed QD-score AUC after
+initialization. Table~\ref{tab:confirmatory-contrasts} gives matched
+differences over 20 seeds per contrast, and
+Appendix~\ref{app:confirmatory-arm-means} gives the absolute arm means.
+The bootstrap intervals describe mean paired differences; the Holm
+decisions use the preregistered signed-rank tests. We say a contrast
+rejects when its null hypothesis is rejected after Holm correction.
+Terminal QD-score is the prespecified companion outcome and does not
+enter those decisions.
+
+\subsection{Target selection and prompt information (F-A)}
+
+\paragraph{Registered contrasts.}
+With no live parent metrics, uniform frontier target selection yielded
+higher AUC than minimum-fitness selection on both tasks: the contrasts
+(minimum-fitness minus uniform) rejected after Holm with mean differences
+of $-153.2$ on NAS and $-4.21$ on Sokoban, reductions of 14.4\% and
+43.4\% relative to the respective reference arm means. With uniform
+selection, adding live parent metrics yielded higher AUC on Sokoban.
+On NAS, the change was positive in 13 of 20 pairs; the mean was
+$+41.3$ and the median $+21.8$. The NAS contrast did not reject, even
+though its unadjusted bootstrap interval for the mean excluded zero.
+That interval and the Holm decision concern different statistics and
+procedures; the registered result on NAS is inconclusive. F-A thus
+passed on Sokoban but not on NAS.
+
+\paragraph{Descriptive interaction.}
+The mean live-metrics gain on NAS was $+41.3$ under uniform selection
+and $+11.6$ under minimum-fitness selection. On Sokoban, the corresponding
+gains were $+1.13$ and $+0.03$. Subtracting the uniform-selector gain
+from the minimum-fitness-selector gain within each seed gave mean
+interactions of $-29.7$ on NAS and $-1.09$ on Sokoban (medians $-26.4$
+and $-1.19$). These are descriptive differences of differences, not
+evidence from a confirmatory interaction test. The four search
+trajectories appear in Figure~\ref{fig:block-a-anytime}.
+
+\begin{table}[t]
+\centering
+\caption{Registered contrasts in the direction of subtraction specified
+in Table~\ref{tab:registered-contrasts}. Mean, interval, and median refer
+to paired AUC differences. The 95\% interval is an unadjusted percentile
+bootstrap interval for the mean (10,000 resamples of the seed pairs
+with RNG seed 0 per contrast), not an interval from the signed-rank
+test. Raw $p$ is the two-sided Wilcoxon $p$-value; Holm $p$ is adjusted
+within each family and task. The final column gives the resulting
+decision. Terminal is the mean paired difference in
+terminal QD-score.}
+\label{tab:confirmatory-contrasts}
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrl@{}}
+\toprule
+Family and contrast & Mean & 95\% interval & Median & Raw $p$ & Holm $p$ & Terminal & Decision \\
+\midrule
+\multicolumn{8}{@{}l}{\textit{NAS-Bench-201}} \\
+F-A: Min.-fitness $-$ uniform & $-153.2$ & $[-192.2,-118.0]$ & $-135.3$ & $1.91\times10^{-6}$ & $3.81\times10^{-6}$ & $-201.6$ & Reject \\
+F-A: Live $-$ no live metrics & $+41.3$ & $[3.2,80.6]$ & $+21.8$ & $0.090$ & $0.090$ & $+39.0$ & Do not reject \\
+F-B: LLM $-$ mutation & $-322.4$ & $[-381.7,-260.7]$ & $-347.4$ & $1.91\times10^{-6}$ & $3.81\times10^{-6}$ & $-495.2$ & Reject \\
+F-B: LLM $-$ random & $-266.8$ & $[-322.1,-207.9]$ & $-272.0$ & $3.81\times10^{-6}$ & $3.81\times10^{-6}$ & $-358.1$ & Reject \\
+F-C: Median-based $-$ static & $+148.1$ & $[106.9,188.3]$ & $+160.5$ & $1.34\times10^{-5}$ & $1.34\times10^{-5}$ & $+231.2$ & Reject \\
+\addlinespace
+\multicolumn{8}{@{}l}{\textit{Sokoban}} \\
+F-A: Min.-fitness $-$ uniform & $-4.21$ & $[-5.03,-3.35]$ & $-4.45$ & $1.32\times10^{-4}$ & $2.64\times10^{-4}$ & $-5.68$ & Reject \\
+F-A: Live $-$ no live metrics & $+1.13$ & $[0.32,1.90]$ & $+1.35$ & $0.019$ & $0.019$ & $+1.46$ & Reject \\
+F-B: LLM $-$ mutation & $-3.03$ & $[-3.99,-2.08]$ & $-2.73$ & $3.62\times10^{-5}$ & $7.25\times10^{-5}$ & $-6.10$ & Reject \\
+F-B: LLM $-$ random & $+0.27$ & $[-0.90,1.41]$ & $+0.45$ & $0.622$ & $0.622$ & $-0.41$ & Do not reject \\
+F-C: Median-based $-$ static & $+0.95$ & $[0.33,1.59]$ & $+1.12$ & $0.019$ & $0.019$ & $+1.32$ & Reject \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Candidate generation (F-B)}
+
+Under the matched search policy, the tested LLM yielded lower AUC than
+one-step genetic mutation on both tasks. On NAS it also yielded lower
+AUC than random generation (mean paired differences of $-322.4$ and
+$-266.8$, respectively); both contrasts rejected after Holm and the
+family passed. On Sokoban, only the comparison with mutation rejected
+(mean difference $-3.03$), so the family did not pass. The comparison
+with random generation was inconclusive: its mean difference was
+$+0.27$ on AUC but $-0.41$ on terminal QD-score. The confirmatory
+decision follows AUC.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{manuscript/figures/generator-allocation-anytime.pdf}
+\caption{Mean QD-score by search proposal across the 20 matched seeds
+per arm. Proposal 1 is the first after initialization. Bands are
+unadjusted pointwise 95\% percentile bootstrap intervals for the
+arm means (10,000 resamples of the matched seeds, RNG seed 0), not
+simultaneous bands or intervals for between-arm differences. The
+horizontal line on NAS is the exact QD-score maximum of its frozen
+grid, without a search budget constraint.}
+\label{fig:generator-allocation-anytime}
+\end{figure}
+
+\subsection{Call allocation (F-C)}
+
+With the same 200-proposal horizon and 200-call cap, the median-based
+policy yielded higher AUC than the static policy on both tasks: mean
+differences were $+148.1$ on NAS and $+0.95$ on Sokoban. Both contrasts
+rejected after Holm. The static policy completed 200 calls per run on
+each task; the median-based policy completed 103.6 on average on NAS and
+183.7 on Sokoban. The corresponding medians were 103 and 196; seven of
+20 Sokoban runs completed all 200 calls, and one completed 105. Mean
+unused calls were 96.4 on NAS and 16.3 on Sokoban.
+Appendix~\ref{app:review-diagnostics} gives the distributions; these are
+descriptive counts.
+
+\paragraph{Scale and fallback.}
+Figure~\ref{fig:generator-allocation-anytime} places the generator and
+allocation arms on the same axes within each task. On NAS, summing the
+best stored validation accuracy in each of the 21 reachable cells gives
+a QD-score ceiling of 1885.0, independent of the search budget. On
+Sokoban, per-level quality is at most 1 and at most 30 cells are
+reachable, giving an upper bound of 30, not a measured maximum.
+Each of the four Block A arms, including the reference reused in
+Blocks B and C, had zero fallbacks in 4,000 scheduled LLM slots per
+task. The median-based arm had zero fallbacks in 2,072 such slots on
+NAS and 3,674 on Sokoban. Fallback does not apply to the non-LLM arms
+or to slots assigned to mutation by the allocation rule.
+
+\subsection{Family decisions across tasks}
+
+Table~\ref{tab:family-decisions} distinguishes results that recur from
+whole-family passes. The selector, LLM-versus-mutation, and allocation
+contrasts rejected in the same direction on both tasks. The channel
+contrast rejected only on Sokoban and LLM versus random generation only
+on NAS. A difference in rejection decisions is not a test of a difference
+in effects across tasks, and non-rejection is not evidence of
+equivalence. We do not pool the two tasks or interpret the differences on
+their separate QD-score scales as a common effect size.
+
+\begin{table}[t]
+\centering
+\caption{Family-level decisions by task. A family passes only when every
+contrast in it rejects after Holm.}
+\label{tab:family-decisions}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Family & NAS-Bench-201 & Sokoban \\
+\midrule
+F-A: Target selection and prompt & Does not pass (1/2) & Passes (2/2) \\
+F-B: Candidate generation & Passes (2/2; LLM lower) & Does not pass (1/2) \\
+F-C: Call allocation & Passes (1/1) & Passes (1/1) \\
+\bottomrule
+\end{tabular}
+\end{table}

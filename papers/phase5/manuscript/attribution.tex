@@ -1,0 +1,158 @@
+\section{Controlled Attribution Procedure}
+\label{sec:attribution}
+
+\subsection{Configurations and matched runs}
+
+Table~\ref{tab:configuration-components} specifies the nine components of
+each MAP-Elites configuration and which blocks vary them. The representation,
+evaluator, and archive grid are fixed within each task. When both arms
+use the LLM, they use the same model snapshot and decoding settings.
+Unlike path-based ablation \citep{fawcett2016ablation}, the procedure
+compares prespecified configurations without decomposing the difference
+between two complete systems.
+
+\begin{table}[t]
+\centering
+\caption{Configuration components, their settings in the common reference
+arm, and where each varies. D is an initialization sensitivity analysis,
+not a confirmatory block.}
+\label{tab:configuration-components}
+\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.20\linewidth}p{0.50\linewidth}p{0.20\linewidth}@{}}
+\toprule
+Component & Reference setting & Varied in \\
+\midrule
+Initialization & Archive built from 20 random proposals, no LLM & D only \\
+Target selection & Select the parent cell uniformly from the frontier & A \\
+Candidate generation & Propose a candidate with the LLM & B \\
+Prompt channel & Supply the parent genotype but omit live fitness and
+descriptor values & A \\
+Repair and fallback & Task-specific candidate repair; mutate the parent if
+the LLM fails to return a valid genotype after retries & Fixed where applicable \\
+Screening gate & No separate surrogate-based screening & Fixed \\
+Replacement & One elite per cell; replace only with higher fitness & Fixed \\
+Call allocation & Schedule one LLM call per search proposal & C \\
+Search budget & 200 search proposals; 200-call cap for LLM policies & Fixed (D varies initialization only) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The unit of analysis is a seeded run, not an individual proposal. For each
+task and seed, the confirmatory arms start from the same realized archive,
+built with 20 random proposals and no LLM calls. Identical seeds alone do
+not ensure identical archives if initialization or repair differs. We
+verified matching hashes of the occupied genotypes for all confirmatory
+arms at each task and seed. Each run then has $H=200$ search proposals.
+The static LLM arm with uniform frontier target selection and no live
+parent metrics is the common reference. Its runs are reused in the
+generator and allocation blocks, so those blocks do not provide
+independent repetitions of the reference.
+
+\subsection{Outcomes and contrasts}
+
+Let $q_{s,j}(\theta)$ be the QD-score after search proposal $j$ in
+configuration $\theta$ at seed $s$. We exclude all initialization points,
+including the score of the starting archive. The primary outcome is
+proposal-indexed QD-score AUC:
+\[
+  Y_s(\theta) =
+  \frac{1}{H-1}\sum_{j=1}^{H-1}
+  \frac{q_{s,j}(\theta)+q_{s,j+1}(\theta)}{2}.
+\]
+This averages over the 199 intervals between the 200 retained scores and
+preserves the units of QD-score. For configurations $\theta_1$ and
+$\theta_0$, the paired difference is $Y_s(\theta_1)-Y_s(\theta_0)$.
+We report arm means and the mean and median of the seed-level differences.
+To describe the precision of the mean paired difference, we add unadjusted
+95\% percentile bootstrap intervals, resampling whole seed pairs 10,000
+times per contrast with a fresh NumPy \texttt{default\_rng(0)}.
+These intervals were not preregistered and do not enter the Holm decisions.
+Terminal QD-score, $q_{s,H}(\theta)$, is a prespecified companion outcome.
+If the mean differences for AUC and terminal QD-score have opposite
+signs, we report both; the confirmatory decision still follows AUC.
+
+\begin{table}[t]
+\centering
+\caption{Preregistered AUC contrasts. Each task has its own three test
+families. The entries give the direction of subtraction, not a directional
+hypothesis.}
+\label{tab:registered-contrasts}
+\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.12\linewidth}p{0.37\linewidth}p{0.41\linewidth}@{}}
+\toprule
+Family & AUC difference & Comparison setting \\
+\midrule
+F-A & Minimum-fitness $-$ uniform & Prompts without live parent metrics \\
+F-A & Live metrics $-$ no live metrics & Uniform frontier target selection \\
+F-B & LLM $-$ one-step genetic mutation & Uniform frontier target selection;
+no live metrics when using the LLM \\
+F-B & LLM $-$ random generation & Same setting as the mutation comparison \\
+F-C & Median-based $-$ static allocation & Same target selection, LLM and prompt,
+proposal horizon, and LLM-call cap \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:registered-contrasts} gives the five confirmatory contrasts
+per task. In Block A we also report a descriptive interaction: for each
+seed we subtract the live-metrics effect under uniform target selection
+from the live-metrics effect under minimum-fitness target selection.
+
+\paragraph{Generator comparison (Block B).}
+The contrast evaluates the configured LLM generator, including the
+within-slot mutation fallback described in Section~\ref{sec:execution}.
+The non-LLM arms make no model calls, so an LLM fallback rate does not
+apply to them.
+
+\paragraph{Allocation comparison (Block C).}
+The static policy schedules one LLM call per proposal. The median-based
+policy recomputes the median fitness of the currently occupied elites
+before each proposal and calls the LLM if the selected parent's fitness
+is at or below that median and the call cap has not been reached.
+Otherwise it uses one-step mutation. All confirmatory searches start
+with occupied cells and select an occupied cell in each search slot.
+Both policies have 200 search proposals and a cap of 200 completed calls.
+We compare the policies as a whole: there is no control that assigns the
+same share of proposals to mutation without using archive state. We
+report completed calls and the unused portion of the cap separately
+from the confirmatory outcome.
+
+\subsection{Inference and evidence boundaries}
+
+The protocol was registered before the confirmatory runs. Each contrast
+uses the 20 matched seed-level differences in a two-sided Wilcoxon
+signed-rank test. The analysis uses SciPy's automatic $p$-value method
+(\texttt{method="auto"}) and excludes zero differences from the signed
+ranks (\texttt{zero\_method="wilcox"}). As specified in the protocol,
+Holm's step-down procedure is applied at $\alpha=0.05$ separately within
+each family on each task: two contrasts in F-A, two in F-B, and one in
+F-C. F-C contains a single test per task, so its Holm-adjusted $p$-value
+equals its raw $p$-value. Each family corresponds to a prespecified question
+on one task; the protocol does not control a paper-wide family-wise error
+rate across all ten tests.
+
+We report each contrast's raw $p$-value, Holm-adjusted $p$-value, and
+rejection decision. Under the protocol, a family passes only if all its
+contrasts reject after correction. This is a reporting rule, not a separate
+omnibus test. A
+family that does not pass can still contain a rejected contrast; a
+contrast that does not reject does not establish equivalence. When a
+contrast rejects, we describe the direction using the sign of the observed
+mean paired AUC difference and flag disagreement with the median. The
+signed-rank test does not test the mean difference. There is no pooled
+test across tasks, and differing decisions across tasks are not a test of
+differing effects.
+
+Prior work provides motivation, and feasibility runs informed the choice
+of tasks and settings. Neither contributes observations to the
+confirmatory analysis. The descriptive interaction, second-model
+robustness check, and initialization sensitivity analysis are reported
+separately from the prespecified Holm families.
+
+When the goal also includes diagnosing mechanisms, we recommend logging
+each proposal and selected parent. Archive-level outcomes alone cannot
+recover either history (Section~\ref{sec:archive-diagnostics}).

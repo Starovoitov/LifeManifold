@@ -1,0 +1,80 @@
+\section{Introduction}
+\label{sec:introduction}
+
+Suppose a MAP-Elites configuration that proposes candidates with a large
+language model (LLM) achieves a higher quality-diversity (QD) score than one
+that uses genetic mutation. If the configurations also differ in target
+selection, the comparison tells us which configuration scored higher, but not
+whether replacing mutation with the LLM helped. When a target cell is
+occupied, its elite serves as the parent. Different target selection rules
+can therefore supply different parents even from the same starting archive.
+
+The same ambiguity arises when a change of generator is accompanied by a
+change in the information supplied about the parent, such as its current
+fitness, or in the rule for repairing candidates before evaluation. LLMatic
+illustrates these two levels of evaluation: it reports component ablations
+separately from its comparison of complete search methods on NAS-Bench-201
+\citep{nasir2024llmatic}. In our study, the repair rule is held fixed within
+each task.
+
+A separate question concerns resource use. At the same proposal budget, a
+policy that calls the model at each step may use more LLM calls than one
+that allocates some proposals to genetic mutation. We therefore ask three
+questions: how do target selection and prompt information affect search
+performance with the generator fixed? How does the LLM generator compare
+with simpler generators under a matched search policy? And how does
+selective calling affect search performance and the number of LLM calls?
+
+We address these questions in a preregistered MAP-Elites study on two
+public tasks: neural architecture search in the NAS-Bench-201 search
+space \citep{dong2020nasbench201} and Sokoban level generation in the
+Procedural Content Generation Benchmark \citep{khalifa2025pcgbenchmark}.
+Each confirmatory contrast uses 20 matched seeds per task. For a given
+seed, the arms start from the same archive, built with 20 random proposals,
+and continue for 200 search proposals. We hold the archive grid, evaluator,
+and repair rule fixed within each task. The confirmatory LLM arms use
+\texttt{gpt-4o-mini-2024-07-18}.
+
+To assess target selection and prompt information, we hold the LLM
+generator fixed and cross two target selection rules with prompts that
+include or omit live parent metrics. The rules choose a frontier cell
+either uniformly or by minimum elite fitness; frontier cells are occupied
+cells adjacent to an empty cell. If the frontier is empty, both rules
+consider all occupied cells. To compare generators, we hold uniform frontier
+target selection fixed and compare the LLM arm without live parent metrics
+with one-step genetic mutation and random generation.
+
+To compare call allocation policies, we retain uniform frontier target
+selection and the prompt without live parent metrics. The static policy
+schedules one LLM call per proposal (200 calls over the search horizon).
+The median-based allocation policy uses mutation instead when the target
+elite's fitness is above the median fitness of archive elites. Both
+policies have a cap of 200 completed calls. The uniform-frontier LLM
+arm without live parent metrics is the common reference across all
+three blocks; we reuse its runs.
+
+Our primary measure is proposal-indexed QD-score AUC after initialization:
+the trapezoidal area divided by the number of intervals between the
+retained scores. It gives credit for reaching a high QD-score earlier
+and maintaining it. For the registered contrasts,
+we use paired Wilcoxon signed-rank tests on AUC, with Holm correction within
+each prespecified family. For each task we also report the final QD-score
+and the number of completed model calls, without pooling results across tasks.
+
+We make four contributions. First, we specify a controlled-attribution
+design for LLM-driven QD search: we represent each configuration as a vector
+of search components, pair runs sharing an initial archive within each task
+and seed, and link the contrasts through a common reference arm. Second, our
+preregistered study separates findings that recur across tasks from
+contrasts for which the evidence is inconclusive on one task. On both tasks,
+uniform frontier target selection yields higher AUC than minimum-fitness
+selection when the prompt omits live parent metrics, and one-step genetic
+mutation outperforms the tested LLM. After Holm correction, the live-metrics
+contrast is significant only on Sokoban, and the comparison of the LLM with
+random generation only on NAS. Third, at the same proposal budget and call
+cap, the median-based policy achieves higher AUC than the static LLM-only
+policy on both tasks, with an average of 96.4 fewer completed calls per run
+on NAS and 16.3 fewer on Sokoban. Fourth, we provide a reanalysis
+artifact with checksummed run records and MIT-licensed analysis code.
+A single command checks the SHA-256 manifest and recomputes the signed-rank
+tests and Holm decisions without an LLM API key (Section~\ref{sec:artifact}).
