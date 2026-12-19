@@ -56,6 +56,8 @@ def main():
     run("confirmatory_descriptives.py", *flags, report="descriptives.json")
     run("_section8_bundle.py", "--output", output / "resources.json")
     run("review_trace_diagnostics.py", report="review-trace-diagnostics.json")
+    run("review_exploratory_diagnostics.py", "--figure", output / "registered-auc-differences.pdf",
+        report="review-exploratory-diagnostics.json")
     flags = ["--output", output / "archive-diagnostics.json"]
     env = None
     if args.sokoban_edges:

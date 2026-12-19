@@ -43,6 +43,7 @@ ANALYSIS_FILES = (
     "confirmatory_inference.py",
     "archive_diagnostics.py",
     "review_trace_diagnostics.py",
+    "review_exploratory_diagnostics.py",
     "_section8_bundle.py",
     "release_checksums.py",
     "reproduce_phase4.py",

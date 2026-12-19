@@ -24,6 +24,7 @@ class Phase4ReleaseTest(unittest.TestCase):
             counts = release.build_release(source, dest, repo_root=repo)
             self.assertEqual(counts["runs"], 1)
             self.assertEqual(counts["analysis_files"], len(release.ANALYSIS_FILES))
+            self.assertTrue((dest / "analysis" / "review_exploratory_diagnostics.py").is_file())
             for name in release.ANALYSIS_FILES:
                 self.assertEqual(
                     (dest / "analysis" / name).read_bytes(),

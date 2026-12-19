@@ -19,17 +19,22 @@ python3.12 "$release/analysis/reproduce_phase4.py" "$release" --output reproduce
 The command verifies all packaged files against `SHA256SUMS` and writes
 the inference check, descriptives, archive decomposition, resource summary,
 coverage and within-cell replacement diagnostics, completed-call
-distributions, and two anytime figures to a new directory outside the
-release. Inference
-uses the saved AUCs paired by seed and compares full-precision values and
-decisions to the frozen inspection JSON. It does not modify the inspections.
-The four unadjusted tests for the two additional NAS checks stay outside
-the six confirmatory Holm families. A checksum manifest checks file
-integrity relative to the manifest; it is not proof of preregistration.
-On the verification machine, reanalysis took about 4 seconds without
-the optional inputs and about 30 seconds with them, excluding installation.
+distributions, and figures to a new directory outside the release.
+Inference uses the saved AUCs paired by seed and compares full-precision
+values and decisions to the frozen inspection JSON. It does not modify the
+inspections. The four unadjusted tests for the two additional NAS checks
+stay outside the six confirmatory Holm families.
 
-For both plotted curves and the exact NAS ceiling, and to include search-only
+`review-exploratory-diagnostics.json` reports the seed-level differences,
+sign counts, rank-biserial effects, and global Holm sensitivity over the
+ten original tests. It also reports the two exploratory Block A
+interactions and paired bootstrap intervals for the difference between
+the selector and generator gaps and for call savings. These diagnostics
+do not replace the registered inference. `registered-auc-differences.pdf`
+uses only the saved run summaries. A checksum manifest checks file
+integrity relative to the manifest; it is not proof of preregistration.
+
+To add the exact NAS ceiling to the anytime plots and include search-only
 Sokoban diagnostics in the same command, supply these separately held inputs:
 
 ```bash
