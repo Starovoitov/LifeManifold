@@ -76,6 +76,28 @@ uv run python -m worldspace \
   --metrics-trace results/metrics.jsonl
 ```
 
+## Analyze saved Phase 4 runs
+
+The descriptive analysis reads the local Phase 4 release and prints
+arm means, paired bootstrap intervals, and call accounting as JSON.
+It does not launch runs, access raw call logs, or recompute Wilcoxon or
+Holm. Use the already-collected release as input:
+
+```bash
+uv run python scripts/confirmatory_descriptives.py artifacts/phase4/release
+```
+
+To generate both trajectory figures and the NAS grid maximum, also pass
+the compact feasibility lookup table and its frozen bin edges:
+
+```bash
+pilot=artifacts/controlled_attribution/nas201
+uv run python scripts/confirmatory_descriptives.py artifacts/phase4/release \
+  --nas-grid "$pilot/nas201_compact_cifar10_valid.jsonl" "$pilot/nas201_bin_edges.json" \
+  --figure artifacts/phase4/block-a-anytime.pdf \
+  --allocation-figure artifacts/phase4/generator-allocation-anytime.pdf
+```
+
 ## Documentation
 
 | Start here | |
