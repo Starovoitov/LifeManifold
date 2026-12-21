@@ -93,6 +93,26 @@ python3 scripts/probe_deepseek_selector.py --live --task binary
 The probe uses fixed example parents and runs no search. It does not
 replace the follow-up protocol's 20-slot-per-task technical check.
 
+For the formal protocol v4 check, use CPython 3.12.3 and
+`scripts/requirements-phase4-linux-py312.lock`. Supply the frozen
+NAS validation lookup and bin edges under
+`artifacts/controlled_attribution/nas201/` (or use `--nas-table` and
+`--nas-grid`). From a clean, committed checkout:
+
+```bash
+python3 scripts/run_deepseek_selector_check.py prepare --output /tmp/ds-v4-offline
+python3 scripts/run_deepseek_selector_check.py technical \
+  --prepared /tmp/ds-v4-offline --output /tmp/ds-v4-live
+```
+
+`prepare` does not use a secret or network; it checks Binary geometry and
+initial coverage, then exercises all arms with stubbed DeepSeek and verifies
+pairing and structured logs. `technical` requires `DEEPSEEK_API_KEY` and sends
+20 technical proposal slots per task (up to three attempts per slot), solely
+from the sealed initial archives at seed 305901. It saves the dated provider
+mapping, a structured attempt/slot ledger, and the per-task 19-of-20 result.
+Neither command collects confirmatory data or changes OSF.
+
 ## Analyze saved Phase 4 runs
 
 The descriptive analysis reads the local Phase 4 release and prints
