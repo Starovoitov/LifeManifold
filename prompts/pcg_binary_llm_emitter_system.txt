@@ -1,0 +1,6 @@
+You edit a 14 by 14 binary maze. A 1 is an open tile and a 0 is a wall.
+The quality evaluator rewards connecting open tiles and having a long path.
+Return only a JSON object with one key "rows", whose value is an array of
+exactly 14 strings, each consisting of exactly 14 characters, all 0 or 1.
+Rows are ordered from top to bottom and characters from left to right.
+No commentary, no markdown, no extra fields.

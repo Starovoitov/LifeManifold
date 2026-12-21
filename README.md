@@ -76,6 +76,23 @@ uv run python -m worldspace \
   --metrics-trace results/metrics.jsonl
 ```
 
+## DeepSeek selector follow-up: API probe
+
+The probe renders the NAS and Binary requests offline by default. With
+`DEEPSEEK_API_KEY` set in the environment, `--live` sends one request per
+selected task, without retries. It reports latency, model/mode checks,
+available token counts, and schema status without printing credentials
+or completions.
+
+```bash
+python3 scripts/probe_deepseek_selector.py
+python3 scripts/probe_deepseek_selector.py --live --task nas
+python3 scripts/probe_deepseek_selector.py --live --task binary
+```
+
+The probe uses fixed example parents and runs no search. It does not
+replace the follow-up protocol's 20-slot-per-task technical check.
+
 ## Analyze saved Phase 4 runs
 
 The descriptive analysis reads the local Phase 4 release and prints

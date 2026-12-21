@@ -1,0 +1,4 @@
+Parent maze as a JSON object:
+{parent_json}
+
+Propose a neighboring maze: change one or more tiles. Returning the parent unchanged is not useful. Return the rows JSON object only.
