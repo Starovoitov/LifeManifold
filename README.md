@@ -113,6 +113,42 @@ from the sealed initial archives at seed 305901. It saves the dated provider
 mapping, a structured attempt/slot ledger, and the per-task 19-of-20 result.
 Neither command collects confirmatory data or changes OSF.
 
+### Exercise the full collection driver offline
+
+Use the same pinned environment and frozen NAS inputs. The stub mode uses
+separate diagnostic seeds (`305951`–`305975`), never reads an API key, and
+does not contact DeepSeek or OSF:
+
+```bash
+python3 scripts/run_deepseek_selector_collection.py stub \
+  --scenario baseline --output /tmp/ds-v4-stub-baseline
+python3 scripts/run_deepseek_selector_collection.py stub \
+  --scenario recovery --output /tmp/ds-v4-stub-recovery
+python3 scripts/run_deepseek_selector_collection.py stub \
+  --scenario pause --output /tmp/ds-v4-stub-pause
+```
+
+The baseline should complete all 40 matched sets. Recovery should replace
+one NAS set, exhaust the Binary reserves, and mark Binary descriptive-only.
+Pause should stop without consuming a reserve. Recovery and pause intentionally
+return a nonzero exit status. Keep their ledgers; that status is expected.
+Use `python3 scripts/audit_deepseek_stub_collection.py /tmp/ds-v4-stub-baseline`
+to check the on-disk records independently; use the corresponding directory
+for either fault scenario.
+
+The separate `collect` command is for authorized collection only after the
+OSF registration is effective. It requires the registration URL, the
+archived passing technical-check ZIP, a fresh output directory, and the
+DeepSeek runtime key. The URL is recorded as operator-supplied provenance;
+the launcher checks its shape and does not query OSF or certify its status.
+It does verify the technical evidence and frozen inputs before any generation
+request, and archives the current provider mapping for the batch. The
+technical-check ZIP must contain the `offline/` and `live/` output directories
+from the two `run_deepseek_selector_check.py` commands above. If
+collection pauses or the driver is interrupted, keep the output directory
+and reconcile the ledgers before any restart. The driver has no automatic
+resume and will not overwrite a batch.
+
 ## Analyze saved Phase 4 runs
 
 The descriptive analysis reads the local Phase 4 release and prints
