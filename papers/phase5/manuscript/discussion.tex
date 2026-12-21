@@ -11,9 +11,12 @@ minimum-fitness, less mutation minus LLM) was $-169.23$ on NAS
 (descriptive 95\% interval $[-239.28,-92.57]$) and $+1.18$ on Sokoban
 ($[-0.52,2.84]$). We resampled whole seeds so both gaps retained their
 shared LLM reference. On Sokoban the point estimates are comparable,
-but their ordering is uncertain. These contrasts cannot predict the
-effect of changing both components together; their scale shows why
-such a comparison cannot attribute the difference to the generator.
+but their ordering is uncertain. These contrasts show how much a generator
+comparison could shift if only its LLM arm used a different selector.
+They do not show whether the generator gap changes when both arms switch:
+the generator block tested mutation only with uniform selection. That
+question requires crossing both generators with both selectors and
+comparing the resulting generator gaps within seed.
 
 The feasibility screen required Jaccard similarity below $0.80$ between
 the final occupied-cell sets of two genetic pilot runs, one per selector

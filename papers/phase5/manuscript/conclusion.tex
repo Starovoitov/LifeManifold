@@ -10,6 +10,7 @@ had higher mean AUC and used fewer calls on average than the static
 LLM-only policy on both tasks. The Sokoban AUC decision was sensitive to
 the multiplicity correction.
 To distinguish generator performance from the effects of the surrounding
-search policy, future evaluations should vary one component at a time,
-include random and mutation baselines, and report completed calls
-alongside archive outcomes.
+search policy, hold that policy fixed when comparing generators and cross
+generators with policies when testing whether their relative performance
+transfers. Include random and mutation baselines and report completed
+calls alongside archive outcomes.
