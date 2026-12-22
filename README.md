@@ -149,6 +149,39 @@ collection pauses or the driver is interrupted, keep the output directory
 and reconcile the ledgers before any restart. The driver has no automatic
 resume and will not overwrite a batch.
 
+### Analyze a sealed DeepSeek v4 collection
+
+Use CPython 3.12.3, NumPy 2.5.5, and SciPy 1.18.1 from the same
+lockfile. Keep the sealed ZIP and its `SHA256SUMS` sidecar in private
+storage. The offline analyzer has no input defaults and needs no API key.
+When the analysis is authorized, give it the exact frozen bundle and a
+new output filename:
+
+```bash
+python3 -B scripts/analyze_deepseek_selector_v4.py \
+  --archive /private/seal/collection.zip \
+  --sidecar /private/seal/SHA256SUMS \
+  --output /private/reports/deepseek-v4-analysis.json
+```
+
+The ZIP basename must match the sidecar. The analyzer verifies the outer
+and member checksums and reconciles the terminal collection receipts
+before calculating endpoints. An incomplete task contributes only
+descriptive results; its place in the two-task Holm family is kept at
+`p=1` for the adjustment only. Paused and stub collections are not
+accepted. The report contains the paired AUC interaction, the two
+registered signed-rank tests, paired descriptive intervals, AUC gain
+components, and separate behavior and resource diagnostics. Only the
+interaction tests are confirmatory; the gain components are arithmetic
+contributions, not causal mediation.
+
+To check the analysis without opening the study data, run the synthetic
+tests in the pinned environment:
+
+```bash
+python3 -B -m unittest discover -s tests -p 'test_deepseek_selector_v4_*.py'
+```
+
 ## Analyze saved Phase 4 runs
 
 The descriptive analysis reads the local Phase 4 release and prints
