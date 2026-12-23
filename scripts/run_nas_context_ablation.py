@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the NAS context-ablation collector and reanalysis without API access."""
+"""Exercise Study 3 offline or explicitly run its separate paid technical check."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import itertools
 import json
+import os
 import platform
 import sys
 from datetime import datetime, timezone
@@ -153,10 +154,9 @@ def _stub_factory(scenario: str, attempt_limit: int | None = None):
     return factory
 
 
-def _fixtures() -> dict:
+def _fixture_prompts():
     """Check all four prompt shapes at a range of histories, with no search."""
     candidates = tuple(itertools.islice(itertools.product(prompt.OPS, repeat=6), 220))
-    records = []
     for arm in analysis.ARMS:
         goal, history, _ = arm
         for size in (20, 48, 119, 219):
@@ -171,27 +171,38 @@ def _fixtures() -> dict:
                 raise ValueError("technical fixture exposed withheld history")
             if user.count(prompt.EXPLICIT_GOAL) != goal:
                 raise ValueError("technical fixture has an incorrect objective block")
-            body = json.dumps(request.build_payload(user), ensure_ascii=False).encode("utf-8")
-            records.append({
+            body = request.encode_payload(user)
+            yield candidates[0], user, {
                 "arm": arm, "prior_ids": size, "input_bytes": len(user.encode("utf-8")),
                 "user_prompt_sha256": hashlib.sha256(user.encode("utf-8")).hexdigest(),
                 "request_sha256": hashlib.sha256(body).hexdigest(),
-            })
-    return {"mode": "offline_prompt_fixtures", "not_confirmatory_data": True, "fixtures": records}
+            }
 
 
-def _manifest(inputs: dict[str, str], scenario: str) -> dict:
+def _fixtures() -> dict:
+    return {
+        "mode": "offline_prompt_fixtures", "not_confirmatory_data": True,
+        "fixtures": [row for _, _, row in _fixture_prompts()],
+    }
+
+
+def _source_hashes(*extra) -> dict[str, str]:
     source_paths = [
-        Path(m.__file__) for m in (analysis, collection, prompt, replay, request, trajectory)
+        Path(m.__file__) for m in (analysis, collection, prompt, replay, request, trajectory, *extra)
     ] + [
         Path(__file__),
         ROOT / "scripts/deepseek_selector_api.py",
+        ROOT / "scripts/deepseek_selector_v4_behavior.py",
         ROOT / "scripts/probe_deepseek_selector.py",
         ROOT / "worldspace/selector_followup/collection.py",
         ROOT / "worldspace/selector_followup/search.py",
         ROOT / "worldspace/selector_followup/tasks.py",
         *sorted((ROOT / "worldspace/nas201").glob("*.py")),
     ]
+    return {str(path.resolve().relative_to(ROOT)): _file_sha(path) for path in source_paths}
+
+
+def _manifest(inputs: dict[str, str], scenario: str) -> dict:
     return {
         "mode": "offline_stub",
         "scenario": scenario,
@@ -202,10 +213,23 @@ def _manifest(inputs: dict[str, str], scenario: str) -> dict:
         "pydantic": pydantic.__version__,
         "request": request.build_payload(""),
         "expected_provider_release": request.EXPECTED_RELEASE,
-        "source_sha256": {
-            str(path.resolve().relative_to(ROOT)): _file_sha(path) for path in source_paths
-        },
+        "source_sha256": _source_hashes(),
     }
+
+
+def _technical_check(output: Path, cap_usd: str) -> dict:
+    from worldspace.selector_followup.study3 import budget, pricing, technical, transport
+
+    fixtures = [
+        technical.Fixture(row["arm"], row["prior_ids"], ops, user, row["request_sha256"])
+        for ops, user, row in _fixture_prompts()
+    ]
+    return technical.run(
+        output, fixtures, cap_usd, os.environ.get("DEEPSEEK_API_KEY", ""),
+        {"source_sha256": _source_hashes(budget, pricing, technical, transport),
+         "python": platform.python_version(), "expected_provider_release": request.EXPECTED_RELEASE,
+         "request": request.build_payload("")},
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -221,12 +245,20 @@ def main(argv: list[str] | None = None) -> int:
     stub.add_argument("--attempt-limit", type=int, help="Synthetic budget-pause fixture, not a money limit")
     audit = sub.add_parser("replay", help="Independently verify and summarize completed offline blocks")
     audit.add_argument("collection", type=Path)
+    technical = sub.add_parser("technical-check", help="Paid 32-slot compatibility check, not study collection")
+    technical.add_argument("--output", type=Path, required=True, help="Fresh, private evidence directory")
+    technical.add_argument("--cap-usd", required=True, help="Authorized maximum modeled USD spend")
+    technical.add_argument("--allow-paid-api", action="store_true", help="Explicitly allow DeepSeek requests")
     args = parser.parse_args(argv)
     try:
         if args.mode == "fixtures":
             report = _fixtures()
         elif args.mode == "replay":
             report = replay.replay(args.collection)
+        elif args.mode == "technical-check":
+            if not args.allow_paid_api:
+                raise ValueError("The live technical check requires explicit --allow-paid-api")
+            report = _technical_check(args.output, args.cap_usd)
         else:
             if args.resume and args.attempt_limit is not None:
                 raise ValueError("a synthetic attempt-limited collection cannot be resumed")
@@ -242,7 +274,8 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, CollectionWriteError) as exc:
         parser.exit(2, f"{exc}\n")
     print(json.dumps(report, sort_keys=True, allow_nan=False))
-    return int(args.mode == "stub" and report["status"] != "complete")
+    expected = {"stub": "complete", "technical-check": "passed"}
+    return int(args.mode in expected and report["status"] != expected[args.mode])
 
 
 if __name__ == "__main__":

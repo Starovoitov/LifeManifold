@@ -28,6 +28,10 @@ def build_payload(user_prompt: str) -> dict[str, Any]:
     }
 
 
+def encode_payload(user_prompt: str) -> bytes:
+    return json.dumps(build_payload(user_prompt), ensure_ascii=False).encode("utf-8")
+
+
 def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:

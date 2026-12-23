@@ -232,6 +232,13 @@ class ReplayTest(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "file size or SHA-256"):
             replay(output)
 
+    def test_resealed_https_digest_cannot_change_the_actual_request(self):
+        output, _ = self._collect()
+        self._alter_rows(output, "G0H0U.attempts.jsonl",
+                         lambda rows: rows[1].update(transport="https", request_sha256="0" * 64))
+        with self.assertRaisesRegex(AuditError, "HTTPS attempts do not match"):
+            replay(output)
+
     def test_reserve_uses_its_own_offset_and_no_partial_seed_is_retained(self):
         output, collection = self._collect(planned=(40, 41), reserves=(50,), target=2, abort_seed=41)
         self.assertEqual(collection["blocks"][-1]["replaces_seed"], 41)

@@ -14,13 +14,14 @@ from typing import Any
 
 from .analysis import ARMS, Arm, Slot, analyze, repeat_counts
 from .prompt import Genotype, canonical_id, render_user
+from .request import encode_payload
 
 _Row = dict[str, Any]
 _OFFSETS = (*range(8), *range(8), 0, 3, 5, 6)
 _RESERVE_OFFSETS = tuple(range(5))
 _TOKEN_FIELDS = (
     "prompt_tokens", "completion_tokens", "total_tokens",
-    "prompt_cache_hit_tokens", "prompt_cache_miss_tokens",
+    "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "reasoning_tokens",
 )
 
 
@@ -358,8 +359,11 @@ def _attempt(
         trajectory.attempts["elapsed_ms_observed"] += 1
     available = row.get("token_availability")
     if available is not None:
-        _require(isinstance(available, dict) and set(available) == set(_TOKEN_FIELDS)
-                 and all(available[key] is (row.get(key) is not None) for key in _TOKEN_FIELDS),
+        expected = set(_TOKEN_FIELDS)
+        if "reasoning_tokens" not in row:
+            expected.remove("reasoning_tokens")
+        _require(isinstance(available, dict) and set(available) == expected
+                 and all(available[key] is (row.get(key) is not None) for key in expected),
                  "token availability disagrees with reported token counts")
     for key in _TOKEN_FIELDS:
         if row.get(key) is not None:
@@ -565,25 +569,24 @@ def _attempt_groups(
 
 
 def _check_intent(row: _Row, runner: _ArmReplay) -> str:
-    """Validate a retained request intent, even if execution never reached evaluation."""
+    """Validate the retained intent and return the exact user text it commits to."""
     digest = row.get("user_prompt_digest")
     _require(_sha256(digest), "proposal intent is missing a user prompt SHA-256")
+    goal, shown, selector = runner.arm
     if "parent_genotype" in row:
-        _history_and_parent(row, runner.arm, runner.archive, runner.prefix, runner.resolution)
+        parent = _history_and_parent(row, runner.arm, runner.archive, runner.prefix, runner.resolution)
+        parents = [parent]
     else:
-        goal, shown, selector = runner.arm
         eligible = _frontier(runner.archive, runner.resolution)
         _require(bool(eligible), "proposal intent has no initialized archive")
         if selector == "M":
             eligible = [min(eligible, key=lambda cell: (runner.archive[cell].fitness, cell))]
-        candidates = [
-            render_user(runner.archive[cell].ops, runner.prefix, goal=bool(goal), history=bool(shown))
-            .encode("utf-8")
-            for cell in eligible
-        ]
-        _require(any(_digest(prompt) == digest for prompt in candidates),
-                 "proposal intent digest does not match the pre-slot prefix and eligible parents")
-    return digest
+        parents = [runner.archive[cell].ops for cell in eligible]
+    for parent in parents:
+        user = render_user(parent, runner.prefix, goal=bool(goal), history=bool(shown))
+        if _digest(user.encode("utf-8")) == digest:
+            return user
+    raise AuditError("proposal intent digest does not match the pre-slot prefix and eligible parents")
 
 
 def _read_arm(
@@ -597,17 +600,27 @@ def _read_arm(
         _require(in_flight is None and not runner.aborted, "new proposal intent follows unresolved work")
         step = intent["step"]
         last_step = step
+        https = [row for row in attempts if row.get("transport") == "https"]
+        verified_intent = False
+        if https:
+            user = _check_intent(intent, runner)
+            verified_intent = True
+            expected = _digest(encode_payload(user))
+            _require(len(https) == len(attempts)
+                     and all(row.get("request_sha256") == expected for row in https),
+                     "HTTPS attempts do not match the exact replayed request")
         for attempt in attempts:
             runner.consume(attempt)
         if step <= len(proposals):
             proposal = proposals[step - 1]
             _require(intent.get("user_prompt_digest") == proposal.get("user_prompt_digest"),
                      "proposal intent and result disagree on user prompt digest")
-            if "parent_genotype" in intent:
+            if not verified_intent and "parent_genotype" in intent:
                 _check_intent(intent, runner)
             runner.consume(proposal)
         else:
-            _check_intent(intent, runner)
+            if not verified_intent:
+                _check_intent(intent, runner)
             in_flight = step
     _require(len(proposals) <= last_step, "proposal has no retained request intent")
     status = outcome.get("status")
