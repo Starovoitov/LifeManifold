@@ -81,6 +81,11 @@ class Budget:
         self._outstanding: set[_Ticket] = set()
         self._pause_reason: str | None = None
 
+    @property
+    def reservation_picodollars(self) -> int:
+        """Worst-case charge reserved for each admitted request."""
+        return self._per_attempt
+
     def reserve(self) -> _Ticket:
         """Admit one attempt, or raise CollectionPause without making a reservation."""
         with self._lock:

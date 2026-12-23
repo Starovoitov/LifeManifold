@@ -14,7 +14,7 @@ from typing import Any
 
 from .analysis import ARMS, Arm, Slot, analyze, repeat_counts
 from .prompt import Genotype, canonical_id, render_user
-from .request import encode_payload
+from .request import EXPECTED_RELEASE, MODEL, build_payload, encode_payload
 
 _Row = dict[str, Any]
 _OFFSETS = (*range(8), *range(8), 0, 3, 5, 6)
@@ -684,6 +684,7 @@ def _sha256(value: Any) -> bool:
 def _audit_block(
     directory: Path, entry: _Row, manifest: _Row,
     known: dict[Genotype, tuple[int, float, tuple[float, float]]],
+    *, outcomes_requested: bool,
 ) -> tuple[_Row, dict[Arm, _Row], Counter[str]]:
     receipt, _ = _read_object(directory / "receipt.json")
     body = {key: value for key, value in receipt.items() if key != "receipt_sha256"}
@@ -802,7 +803,7 @@ def _audit_block(
         audited["evaluated_slots"] += len(runner.trajectory.slots)
         audited["attempts"] += runner.trajectory.attempts["calls"]
     metrics = {}
-    if disposition == "complete":
+    if disposition == "complete" and outcomes_requested:
         cross = _cross_selector(initialization, {arm: r.slots for arm, r in runners.items()})
         metrics = {
             arm: {
@@ -846,8 +847,8 @@ def _root_members(output: Path, allowed: set[int]) -> set[int]:
         raise AuditError("unreadable collection evidence directory") from exc
 
 
-def replay(output: Path) -> dict:
-    """Audit the journal and report statistics from complete eight-arm seed sets.
+def replay(output: Path, *, audit_only: bool = False) -> dict:
+    """Audit the journal; live mode does not produce outcome summaries or contrasts.
 
     Raise ``AuditError`` for missing, unsealed, or inconsistent evidence. This
     verifies consistency, not authenticity against a writer who can replace
@@ -867,6 +868,36 @@ def replay(output: Path) -> dict:
     _require(len(planned) <= len(_OFFSETS) and len(reserves) <= len(_RESERVE_OFFSETS)
              and not set(planned).intersection(reserves),
              "invalid planned/reserve schedule")
+    provenance = manifest.get("manifest")
+    _require(provenance is None or isinstance(provenance, dict), "invalid collection provenance")
+    provenance = provenance or {}
+    mode = provenance.get("mode")
+    _require(mode is None or isinstance(mode, str), "invalid collection mode")
+    not_confirmatory = provenance.get("not_confirmatory_data")
+    _require(not_confirmatory is None or type(not_confirmatory) is bool,
+             "invalid collection confirmatory data flag")
+    if mode == "live":
+        from . import confirmatory
+
+        _require(
+            not_confirmatory is False and manifest["task"] == "nas" and manifest["resolution"] == 20
+            and planned == list(confirmatory.PLANNED) and reserves == list(confirmatory.RESERVES)
+            and horizon == confirmatory.STEPS and target == confirmatory.TARGET,
+            "live evidence does not use the fixed confirmatory NAS schedule",
+        )
+        _require(
+            provenance.get("model_alias") == MODEL and provenance.get("expected_provider_release") == EXPECTED_RELEASE
+            and _json_bytes(provenance.get("request")) == _json_bytes(build_payload(""))
+            and isinstance(provenance.get("preflight"), dict) and isinstance(provenance.get("budget"), dict),
+            "live evidence has an unexpected model, request configuration or missing preflight",
+        )
+        _require(
+            _read_object(output.parent / "confirmatory_preflight.json")[0] == {
+                "preflight": provenance["preflight"], "cap_usd": provenance["budget"].get("cap_usd"),
+            },
+            "confirmatory preflight evidence disagrees with the collection manifest",
+        )
+        audit_only = True
     witnessed = _root_members(output, set(planned) | set(reserves))
     planned_queue, reserve_queue = deque(enumerate(planned)), deque(enumerate(reserves))
     excluded: deque[tuple[int, int]] = deque()
@@ -898,7 +929,9 @@ def replay(output: Path) -> dict:
             _require(_json_bytes(claim) == _json_bytes(entry), "seed claim does not match schedule")
             directory = output / str(seed)
             _require(directory.is_dir() and not directory.is_symlink(), "invalid seed directory")
-            receipt, metrics, checked = _audit_block(directory, entry, manifest, known)
+            receipt, metrics, checked = _audit_block(
+                directory, entry, manifest, known, outcomes_requested=not audit_only,
+            )
         except AuditError as exc:
             raise AuditError(f"seed {seed}: {exc}") from exc
         except (KeyError, TypeError, OverflowError, RecursionError) as exc:
@@ -926,6 +959,51 @@ def replay(output: Path) -> dict:
         }
         _require(_json_bytes(_read_object(summary)[0]) == _json_bytes(expected),
                  "derived collection summary disagrees with the audited journal")
+
+    report = {
+        "audit_status": "passed",
+        "collection_status": status,
+        "mode": mode,
+        "not_confirmatory_data": not_confirmatory is not False or mode != "live",
+        "search_steps": horizon,
+        "attempted_seeds": len(receipts),
+        "complete_seeds": list(complete),
+        "used_reserves": used_reserves,
+        "descriptive_only": len(complete) < 20 or horizon != 200,
+        "audited_counts": {key: audit_totals[key] for key in (
+            "arms", "initialization_evaluations", "evaluated_slots", "attempts",
+        )},
+    }
+    if mode == "live":
+        from .live_audit import audit_live
+
+        final, _ = _read_object(output.parent / "confirmatory_summary.json")
+        try:
+            spend = audit_live(output, manifest, receipts)
+        except ValueError as exc:
+            raise AuditError(str(exc)) from exc
+        expected = {
+            "status": status, "complete_sets": len(complete), "reserves_used": len(used_reserves),
+            "reconciliation": None,
+        }
+        snapshot = final.get("budget")
+        _require(
+            all(final.get(key) == value for key, value in expected.items())
+            and isinstance(snapshot, dict) and snapshot.get("reserved_picodollars") == 0
+            and spend["attempts"] == audit_totals["attempts"]
+            and snapshot.get("charged_picodollars") == spend["charged_picodollars"]
+            and snapshot.get("cap_picodollars") == spend["cap_picodollars"]
+            and snapshot.get("remaining_picodollars") == spend["remaining_picodollars"]
+            and snapshot.get("pause_reason") == spend["pause_reason"],
+            "confirmatory summary disagrees with the audited schedule or spend ledger",
+        )
+        report["spend_audit"] = spend
+    if audit_only:
+        return {
+            **report, "audit_only": True, "retained_trajectories": len(complete) * len(ARMS),
+            "retained_slots": len(complete) * len(ARMS) * horizon,
+            "collection_manifest_sha256": manifest_sha, "terminal_receipt_sha256": previous,
+        }
 
     counts = {seed: {arm: row["exact_model_repeat"] for arm, row in metrics.items()}
               for seed, metrics in complete.items()}
@@ -959,27 +1037,8 @@ def replay(output: Path) -> dict:
         }
         for arm in ARMS
     } if complete else {}
-    provenance = manifest.get("manifest")
-    _require(provenance is None or isinstance(provenance, dict), "invalid collection provenance")
-    provenance = provenance or {}
-    mode = provenance.get("mode")
-    _require(mode is None or isinstance(mode, str), "invalid collection mode")
-    not_confirmatory = provenance.get("not_confirmatory_data")
-    _require(not_confirmatory is None or type(not_confirmatory) is bool,
-             "invalid collection confirmatory data flag")
     return {
-        "audit_status": "passed",
-        "collection_status": status,
-        "mode": mode,
-        "not_confirmatory_data": not_confirmatory is not False or mode != "live",
-        "search_steps": horizon,
-        "attempted_seeds": len(receipts),
-        "complete_seeds": list(complete),
-        "used_reserves": used_reserves,
-        "descriptive_only": len(complete) < 20 or horizon != 200,
-        "audited_counts": {key: audit_totals[key] for key in (
-            "arms", "initialization_evaluations", "evaluated_slots", "attempts",
-        )},
+        **report,
         "retained_counts": {label: {key: totals[key] for key in summed}
                             for label, totals in retained.items()},
         "retained_totals": {key: sum(totals[key] for totals in retained.values()) for key in summed},

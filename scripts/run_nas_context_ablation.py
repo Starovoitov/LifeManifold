@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise Study 3 offline or explicitly run its separate paid technical check."""
+"""Study 3 fixtures, technical check, gated confirmatory collection, and evidence audit."""
 
 from __future__ import annotations
 
@@ -217,19 +217,59 @@ def _manifest(inputs: dict[str, str], scenario: str) -> dict:
     }
 
 
-def _technical_check(output: Path, cap_usd: str) -> dict:
-    from worldspace.selector_followup.study3 import budget, pricing, technical, transport
+def _fixed_fixtures():
+    from worldspace.selector_followup.study3 import technical
 
-    fixtures = [
+    return [
         technical.Fixture(row["arm"], row["prior_ids"], ops, user, row["request_sha256"])
         for ops, user, row in _fixture_prompts()
     ]
+
+
+def _technical_check(output: Path, cap_usd: str) -> dict:
+    from worldspace.selector_followup.study3 import budget, pricing, technical, transport
+
     return technical.run(
-        output, fixtures, cap_usd, os.environ.get("DEEPSEEK_API_KEY", ""),
+        output, _fixed_fixtures(), cap_usd, os.environ.get("DEEPSEEK_API_KEY", ""),
         {"source_sha256": _source_hashes(budget, pricing, technical, transport),
          "python": platform.python_version(), "expected_provider_release": request.EXPECTED_RELEASE,
          "request": request.build_payload("")},
     )
+
+
+def _prepare_confirmatory(args):
+    from worldspace.selector_followup.study3 import (
+        budget, confirmatory, live_audit, pricing, readiness, technical, transport,
+    )
+
+    task, inputs = _load_nas(args.nas_table, args.nas_grid)
+    source = {
+        "inputs": inputs,
+        "source_sha256": _source_hashes(budget, confirmatory, live_audit, pricing, readiness, technical, transport),
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "pydantic": pydantic.__version__,
+        "request": request.build_payload(""),
+        "expected_provider_release": request.EXPECTED_RELEASE,
+    }
+    return task, confirmatory.prepare(
+        root=ROOT, expected_commit=args.expected_commit, registration=args.registration,
+        protocol=args.protocol, technical=args.technical_check, fixtures=_fixed_fixtures(), source=source,
+    )
+
+
+def _nas_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--nas-table", type=Path, default=NAS_DIR / "nas201_compact_cifar10_valid.jsonl")
+    parser.add_argument("--nas-grid", type=Path, default=NAS_DIR / "nas201_bin_edges.json")
+
+
+def _confirmatory_args(parser: argparse.ArgumentParser) -> None:
+    _nas_args(parser)
+    parser.add_argument("--expected-commit", required=True, help="Full clean Git revision approved for collection")
+    parser.add_argument("--registration", type=Path, required=True,
+                        help="Private JSON attestation: osf_id, registered_display, protocol_sha256")
+    parser.add_argument("--protocol", type=Path, required=True, help="Protocol PDF matching the OSF attestation")
+    parser.add_argument("--technical-check", type=Path, required=True, help="Separate sealed technical evidence")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -237,28 +277,48 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="mode", required=True)
     sub.add_parser("fixtures", help="Render 32 offline prompt fixtures without search or model calls")
     stub = sub.add_parser("stub", help="Run the full offline matrix with synthetic responses")
-    stub.add_argument("--nas-table", type=Path, default=NAS_DIR / "nas201_compact_cifar10_valid.jsonl")
-    stub.add_argument("--nas-grid", type=Path, default=NAS_DIR / "nas201_bin_edges.json")
+    _nas_args(stub)
     stub.add_argument("--output", type=Path, required=True, help="Collection directory")
     stub.add_argument("--scenario", choices=SCENARIOS, default="baseline")
     stub.add_argument("--resume", action="store_true", help="Recover only at a verified journal boundary")
     stub.add_argument("--attempt-limit", type=int, help="Synthetic budget-pause fixture, not a money limit")
-    audit = sub.add_parser("replay", help="Independently verify and summarize completed offline blocks")
+    audit = sub.add_parser("replay", help="Independently audit a collection; live evidence produces no outcomes")
     audit.add_argument("collection", type=Path)
+    audit.add_argument("--audit-only", action="store_true", help="Do not compute outcome summaries even for stub data")
     technical = sub.add_parser("technical-check", help="Paid 32-slot compatibility check, not study collection")
     technical.add_argument("--output", type=Path, required=True, help="Fresh, private evidence directory")
     technical.add_argument("--cap-usd", required=True, help="Authorized maximum modeled USD spend")
     technical.add_argument("--allow-paid-api", action="store_true", help="Explicitly allow DeepSeek requests")
+    preflight = sub.add_parser("preflight", help="Verify confirmatory inputs and Git revision without credentials or network")
+    _confirmatory_args(preflight)
+    live = sub.add_parser("collect", help="Run the authorized fixed 20-set confirmatory collection")
+    _confirmatory_args(live)
+    live.add_argument("--output", type=Path, required=True, help="Fresh, private evidence directory; no paid resume")
+    live.add_argument("--cap-usd", required=True, help="Authorized maximum modeled USD spend")
+    live.add_argument("--allow-confirmatory-api", action="store_true", help="Explicitly authorize DeepSeek study calls")
     args = parser.parse_args(argv)
     try:
         if args.mode == "fixtures":
             report = _fixtures()
         elif args.mode == "replay":
-            report = replay.replay(args.collection)
+            report = replay.replay(args.collection, audit_only=args.audit_only)
         elif args.mode == "technical-check":
             if not args.allow_paid_api:
                 raise ValueError("The live technical check requires explicit --allow-paid-api")
             report = _technical_check(args.output, args.cap_usd)
+        elif args.mode in {"preflight", "collect"}:
+            if args.mode == "collect" and not args.allow_confirmatory_api:
+                raise ValueError("Live collection requires explicit --allow-confirmatory-api")
+            task, verified = _prepare_confirmatory(args)
+            if args.mode == "preflight":
+                report = {"status": "ready_offline", "preflight": verified}
+            else:
+                from worldspace.selector_followup.study3 import confirmatory
+
+                report = confirmatory.run(
+                    task, args.output, preflight=verified, cap_usd=args.cap_usd,
+                    api_key=os.environ.get("DEEPSEEK_API_KEY", ""),
+                )
         else:
             if args.resume and args.attempt_limit is not None:
                 raise ValueError("a synthetic attempt-limited collection cannot be resumed")
@@ -274,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, CollectionWriteError) as exc:
         parser.exit(2, f"{exc}\n")
     print(json.dumps(report, sort_keys=True, allow_nan=False))
-    expected = {"stub": "complete", "technical-check": "passed"}
+    expected = {"stub": "complete", "technical-check": "passed", "collect": "complete"}
     return int(args.mode in expected and report["status"] != expected[args.mode])
 
 
