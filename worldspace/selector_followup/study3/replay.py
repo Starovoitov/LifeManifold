@@ -23,6 +23,13 @@ _TOKEN_FIELDS = (
     "prompt_tokens", "completion_tokens", "total_tokens",
     "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "reasoning_tokens",
 )
+_CONTINUATION_V1 = "nas-study3-continuation-v1"
+_CONTINUATION_V2 = "nas-study3-continuation-v2"
+_PREVIOUS_CONTINUATION = "previous_continuation"
+_CONTINUATION_MARKER = "continuation.json"
+_CONTINUATION_PRICING = "continuation_pricing.html"
+_PRIOR_COLLECTION = "prior_collection_summary.json"
+_PRIOR_CONFIRMATORY = "prior_confirmatory_summary.json"
 
 
 class AuditError(ValueError):
@@ -847,22 +854,42 @@ def _root_members(output: Path, allowed: set[int]) -> set[int]:
         raise AuditError("unreadable collection evidence directory") from exc
 
 
-def _read_continuation(output: Path, manifest_sha: str, provenance: _Row) -> tuple[_Row, str] | None:
-    path = output.parent / "continuation.json"
-    if not (path.exists() or path.is_symlink()):
-        return None
-    _require(provenance.get("mode") == "live", "continuation requires live confirmatory evidence")
-    from .continuation import SCHEMA, audit_sha256, check_preflight
+@dataclass(frozen=True)
+class _Continuation:
+    directory: Path
+    marker: _Row
+    marker_sha256: str
 
-    marker, marker_sha = _read_object(path)
-    _require(marker.keys() == {
-        "schema", "collection_manifest_sha256", "pause_receipt_sha256", "prior_audit_sha256",
-        "prior_audit", "continuation_preflight", "refreshed_pricing_sha256",
-    } and marker["schema"] == SCHEMA
-        and all(_sha256(marker[field]) for field in (
-            "collection_manifest_sha256", "pause_receipt_sha256", "prior_audit_sha256",
-            "refreshed_pricing_sha256",
-        ))
+    @property
+    def pause_receipt_sha256(self) -> str:
+        return self.marker["pause_receipt_sha256"]
+
+    def report(self, seed: int) -> _Row:
+        return {
+            "marker_sha256": self.marker_sha256,
+            "prior_audit_sha256": self.marker["prior_audit_sha256"],
+            "pause_receipt_sha256": self.pause_receipt_sha256,
+            "excluded_seed": seed,
+        }
+
+
+def _read_continuation(
+    directory: Path, manifest_sha: str, provenance: _Row, *, archived: bool = False,
+) -> _Continuation:
+    from .continuation import audit_sha256, check_preflight
+
+    marker, marker_sha = _read_object(directory / _CONTINUATION_MARKER)
+    schema = marker.get("schema")
+    digest_fields = {
+        "collection_manifest_sha256", "pause_receipt_sha256", "prior_audit_sha256",
+        "refreshed_pricing_sha256",
+    }
+    if schema == _CONTINUATION_V2 and not archived:
+        digest_fields.add("previous_marker_sha256")
+    _require(
+        (schema == _CONTINUATION_V1 or (schema == _CONTINUATION_V2 and not archived))
+        and marker.keys() == digest_fields | {"schema", "prior_audit", "continuation_preflight"}
+        and all(_sha256(marker[field]) for field in digest_fields)
         and isinstance(marker["prior_audit"], dict)
         and isinstance(marker["continuation_preflight"], dict),
         "invalid continuation marker schema, fields, or digests",
@@ -876,7 +903,40 @@ def _read_continuation(output: Path, manifest_sha: str, provenance: _Row) -> tup
         check_preflight(provenance["preflight"], marker["continuation_preflight"])
     except ValueError as exc:
         raise AuditError("continuation preflight does not match the pinned original inputs") from exc
-    return marker, marker_sha
+    return _Continuation(directory, marker, marker_sha)
+
+
+def _read_continuations(output: Path, manifest_sha: str, provenance: _Row) -> tuple[_Continuation, ...]:
+    root = output.parent
+    marker = root / _CONTINUATION_MARKER
+    archive = root / _PREVIOUS_CONTINUATION
+    if not (marker.exists() or marker.is_symlink()):
+        _require(not (archive.exists() or archive.is_symlink()), "unexpected previous continuation archive")
+        return ()
+    _require(provenance.get("mode") == "live", "continuation requires live confirmatory evidence")
+    latest = _read_continuation(root, manifest_sha, provenance)
+    if latest.marker["schema"] == _CONTINUATION_V1:
+        _require(not (archive.exists() or archive.is_symlink()), "unexpected previous continuation archive")
+        return (latest,)
+    try:
+        _require(archive.is_dir() and not archive.is_symlink(), "invalid previous continuation archive")
+        _require({member.name for member in archive.iterdir()} == {
+            _CONTINUATION_MARKER, _CONTINUATION_PRICING, _PRIOR_COLLECTION, _PRIOR_CONFIRMATORY,
+        }, "missing or unexpected previous continuation archive file")
+    except OSError as exc:
+        raise AuditError("unreadable previous continuation archive") from exc
+    prior = _read_continuation(archive, manifest_sha, provenance, archived=True)
+    _require(prior.marker_sha256 == latest.marker["previous_marker_sha256"],
+             "previous continuation marker SHA-256 mismatch")
+    _require(prior.pause_receipt_sha256 != latest.pause_receipt_sha256,
+             "continuation pause receipts must be distinct")
+    from .continuation import check_preflight
+
+    try:
+        check_preflight(prior.marker["continuation_preflight"], latest.marker["continuation_preflight"])
+    except ValueError as exc:
+        raise AuditError("continuation preflight does not match the previous continuation inputs") from exc
+    return prior, latest
 
 
 def replay(output: Path, *, audit_only: bool = False) -> dict:
@@ -929,10 +989,11 @@ def replay(output: Path, *, audit_only: bool = False) -> dict:
             }),
             "confirmatory preflight evidence disagrees with the collection manifest",
         )
-        from .live_audit import audit_live, reconcile_timeout
+        from .live_audit import ReconciledPause, audit_live, reconcile_timeout
 
         audit_only = True
-    continuation, marker_sha = _read_continuation(output, manifest_sha, provenance) or (None, None)
+    continuations = _read_continuations(output, manifest_sha, provenance)
+    cuts = tuple(continuation.pause_receipt_sha256 for continuation in continuations)
     witnessed = _root_members(output, set(planned) | set(reserves))
     planned_queue, reserve_queue = deque(enumerate(planned)), deque(enumerate(reserves))
     excluded: deque[tuple[int, int]] = deque()
@@ -942,7 +1003,20 @@ def replay(output: Path, *, audit_only: bool = False) -> dict:
     used_reserves = []
     audit_totals: Counter[str] = Counter()
     known: dict[Genotype, tuple[int, float, tuple[float, float]]] = {}
-    reconciled_seed = None
+    reconciled_reports: list[_Row] = []
+
+    def audit_spend() -> _Row:
+        return audit_live(
+            output, manifest, receipts,
+            reconciled_pauses=tuple(
+                ReconciledPause(
+                    continuation.pause_receipt_sha256,
+                    continuation.directory / _CONTINUATION_PRICING,
+                    continuation.marker["refreshed_pricing_sha256"],
+                )
+                for continuation in continuations[:len(reconciled_reports)]
+            ),
+        )
 
     def summary_snapshot(status: str) -> _Row:
         return {
@@ -985,6 +1059,10 @@ def replay(output: Path, *, audit_only: bool = False) -> dict:
                 retained_slots=len(complete) * len(ARMS) * horizon,
                 collection_manifest_sha256=manifest_sha, terminal_receipt_sha256=previous,
             )
+        if reconciled_reports:
+            report["continuation"] = reconciled_reports[-1]
+        if len(reconciled_reports) == 2:
+            report["previous_continuation"] = reconciled_reports[0]
         return report
 
     status = "incomplete"
@@ -1021,22 +1099,25 @@ def replay(output: Path, *, audit_only: bool = False) -> dict:
         audit_totals.update(checked)
         if replaces is not None:
             used_reserves.append(seed)
-        if continuation is not None and previous == continuation["pause_receipt_sha256"]:
-            _require(reconciled_seed is None and receipt["status"] == "paused",
-                     "named continuation receipt is not a single sealed pause")
-            prior_spend = audit_live(output, manifest, receipts)
+        if previous in cuts:
+            index = len(reconciled_reports)
+            _require(index < len(cuts) and previous == cuts[index],
+                     "named continuation pauses are out of schedule order")
+            _require(receipt["status"] == "paused", "named continuation receipt is not a single sealed pause")
+            continuation = continuations[index]
+            prior_spend = audit_spend()
             _require(_json_bytes(report_snapshot("paused", spend=prior_spend))
-                     == _json_bytes(continuation["prior_audit"]),
+                     == _json_bytes(continuation.marker["prior_audit"]),
                      "continuation prior audit disagrees with independent replay of the paused prefix")
             for name, expected in (
-                ("prior_collection_summary.json", summary_snapshot("paused")),
-                ("prior_confirmatory_summary.json", live_snapshot("paused", prior_spend)),
+                (_PRIOR_COLLECTION, summary_snapshot("paused")),
+                (_PRIOR_CONFIRMATORY, live_snapshot("paused", prior_spend)),
             ):
-                _require(_json_bytes(_read_object(output.parent / name)[0]) == _json_bytes(expected),
+                _require(_json_bytes(_read_object(continuation.directory / name)[0]) == _json_bytes(expected),
                          f"{name}: archived summary disagrees with the audited paused prefix")
             reconcile_timeout(output, receipt, prior_spend)
             _require(bool(witnessed), "continuation is missing subsequent sealed evidence")
-            reconciled_seed = seed
+            reconciled_reports.append(continuation.report(seed))
         elif receipt["status"] == "paused":
             status = "paused"
             break
@@ -1044,8 +1125,7 @@ def replay(output: Path, *, audit_only: bool = False) -> dict:
             complete[seed] = metrics
         else:
             excluded.append((slot, seed))
-    _require(continuation is None or reconciled_seed is not None,
-             "named continuation pause receipt was not found")
+    _require(len(reconciled_reports) == len(cuts), "named continuation pause receipt was not found")
     _require(not witnessed, "unexpected seed evidence after the terminal schedule")
     if len(complete) == target:
         status = "complete"
@@ -1057,16 +1137,9 @@ def replay(output: Path, *, audit_only: bool = False) -> dict:
     spend = None
     if mode == "live":
         final, _ = _read_object(output.parent / "confirmatory_summary.json")
-        if continuation is None:
-            spend = audit_live(output, manifest, receipts)
-        else:
-            spend = audit_live(
-                output, manifest, receipts,
-                reconciled_pause_receipt_sha256=continuation["pause_receipt_sha256"],
-                refreshed_pricing_sha256=continuation["refreshed_pricing_sha256"],
-            )
+        spend = audit_spend()
         expected = live_snapshot(status, spend)
-        if continuation is not None:
+        if continuations:
             matches = _json_bytes(final) == _json_bytes(expected)
         else:
             expected_budget = expected.pop("budget")
@@ -1078,13 +1151,6 @@ def replay(output: Path, *, audit_only: bool = False) -> dict:
             )
         _require(matches, "confirmatory summary disagrees with the audited schedule or spend ledger")
     report = report_snapshot(status, spend=spend)
-    if continuation is not None:
-        report["continuation"] = {
-            "marker_sha256": marker_sha,
-            "prior_audit_sha256": continuation["prior_audit_sha256"],
-            "pause_receipt_sha256": continuation["pause_receipt_sha256"],
-            "excluded_seed": reconciled_seed,
-        }
     if audit_only:
         return report
 

@@ -279,8 +279,8 @@ def _confirmatory_args(parser: argparse.ArgumentParser) -> None:
 
 def _continuation_args(parser: argparse.ArgumentParser) -> None:
     _confirmatory_args(parser)
-    parser.add_argument("--prior", type=Path, required=True, help="Original private run with the sealed timeout")
-    parser.add_argument("--prior-audit-sha256", required=True, help="Reviewed digest of its original audit-only report")
+    parser.add_argument("--prior", type=Path, required=True, help="Previous private stage with the sealed timeout")
+    parser.add_argument("--prior-audit-sha256", required=True, help="Reviewed digest of its terminal audit-only report")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -309,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
     live.add_argument("--allow-confirmatory-api", action="store_true", help="Explicitly authorize DeepSeek study calls")
     recovery_check = sub.add_parser("continuation-preflight", help="Verify a sealed timeout for continuation offline")
     _continuation_args(recovery_check)
-    recovery = sub.add_parser("continue", help="Continue once past an audited timeout, under the original cap")
+    recovery = sub.add_parser("continue", help="Continue past an audited timeout (max two) under the original cap")
     _continuation_args(recovery)
     recovery.add_argument("--output", type=Path, required=True, help="Fresh private output outside the original run")
     recovery.add_argument("--cap-usd", required=True, help="Confirm the unchanged cumulative cap")

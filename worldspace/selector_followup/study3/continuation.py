@@ -1,4 +1,4 @@
-"""Reconcile one sealed transport timeout without reissuing any old request."""
+"""Reconcile up to two sealed transport timeouts without reissuing old requests."""
 
 import hashlib
 import json
@@ -17,10 +17,15 @@ from .transport import DeepSeekClient
 MARKER = "continuation.json"
 REFRESHED_PRICING = "continuation_pricing.html"
 SCHEMA = "nas-study3-continuation-v1"
+SECOND_SCHEMA = "nas-study3-continuation-v2"
+PREVIOUS_ARCHIVE = "previous_continuation"
 _TERMINAL = "confirmatory_summary.json"
 _PRICE = "official_pricing.html"
 _ROOT_FILES = ("confirmatory_preflight.json", _PRICE, "verified_pricing.json", _TERMINAL)
 _COLLECTION_FILES = ("collection_manifest.json", "collection_summary.json")
+_PRIOR_COLLECTION = "prior_collection_summary.json"
+_PRIOR_CONFIRMATORY = "prior_confirmatory_summary.json"
+_RECOVERY_FILES = (MARKER, REFRESHED_PRICING, _PRIOR_COLLECTION, _PRIOR_CONFIRMATORY)
 _LAUNCHER = "scripts/run_nas_context_ablation.py"
 _BASE = "worldspace/selector_followup/study3/"
 _NEW_SOURCE = _BASE + "continuation.py"
@@ -80,10 +85,12 @@ class Prepared:
     audit: dict
     manifest: dict
     fingerprint: str
+    earlier_pause: str | None = None
+    earlier_marker: str | None = None
 
     def report(self) -> dict:
         spend = self.audit["spend_audit"]
-        return {
+        report = {
             "status": "ready_offline",
             "prior_audit_sha256": audit_sha256(self.audit),
             "collection_manifest_sha256": self.audit["collection_manifest_sha256"],
@@ -97,6 +104,13 @@ class Prepared:
             "cap_usd": self.manifest["manifest"]["budget"]["cap_usd"],
             "continuation_git_commit": self.preflight["git_commit"],
         }
+        if self.earlier_pause is not None:
+            report.update(
+                recovery_number=2,
+                earlier_pause_receipt_sha256=self.earlier_pause,
+                earlier_marker_sha256=self.earlier_marker,
+            )
+        return report
 
 
 def _claim_path(source: Path) -> Path:
@@ -125,8 +139,11 @@ def prepare(source: Path, *, preflight: dict, expected_audit_sha256: str) -> Pre
              "An exact SHA-256 of the reviewed original audit is required")
     _require(source.is_dir() and not source.is_symlink(), "Expected an original private run directory")
     source = source.resolve(strict=True)
-    _require(_unclaimed(source / MARKER) and _unclaimed(_claim_path(source)),
-             "This source is itself a continuation or has already authorized a continuation")
+    _require(_unclaimed(_claim_path(source)), "This source has already authorized a continuation")
+    marker = marker_sha256 = None
+    if not _unclaimed(source / MARKER):
+        marker, marker_sha256 = replay._read_object(source / MARKER)
+        _require(marker.get("schema") == SCHEMA, "At most two timeout continuations are supported")
     journal = source / "collection"
     _require(journal.is_dir() and not journal.is_symlink(), "Expected the original collection journal")
     audit = replay.replay(journal, audit_only=True)
@@ -135,6 +152,10 @@ def prepare(source: Path, *, preflight: dict, expected_audit_sha256: str) -> Pre
              "The historical evidence does not match the reviewed live pause audit")
     manifest, _ = replay._read_object(journal / _COLLECTION_FILES[0])
     check_preflight(manifest["manifest"]["preflight"], preflight)
+    if marker is not None:
+        check_preflight(marker["continuation_preflight"], preflight)
+        _require(audit["continuation"]["marker_sha256"] == marker_sha256,
+                 "The earlier continuation marker is not linked to the audited prefix")
     summary, _ = replay._read_object(journal / _COLLECTION_FILES[1])
     _require(bool(summary["blocks"]), "The audited pause has no sealed block")
     live_audit.reconcile_timeout(journal, summary["blocks"][-1], audit["spend_audit"])
@@ -145,7 +166,11 @@ def prepare(source: Path, *, preflight: dict, expected_audit_sha256: str) -> Pre
                      terms.output_usd_per_million, terms.max_input_tokens).reservation_picodollars
     _require(spend["remaining_picodollars"] >= len(ARMS) * reserve,
              "The original cap cannot fund the next eight concurrent reservations")
-    return Prepared(source, preflight, audit, manifest, fingerprint)
+    return Prepared(
+        source, preflight, audit, manifest, fingerprint,
+        earlier_pause=marker["pause_receipt_sha256"] if marker is not None else None,
+        earlier_marker=marker_sha256,
+    )
 
 
 def _cap(manifest: dict) -> str:
@@ -162,6 +187,10 @@ def _stage(prepared: Prepared, output: Path, refreshed: bytes) -> None:
     """Copy, reverify, and link old receipts before enabling new work."""
     for member in _ROOT_FILES:
         _copy_file(prepared.source / member, output / member)
+    second = prepared.earlier_marker is not None
+    if second:
+        for member in _RECOVERY_FILES:
+            _copy_file(prepared.source / member, output / member)
     journal = output / "collection"
     journal.mkdir(mode=0o700)
     collection._sync_dir(output)
@@ -182,20 +211,29 @@ def _stage(prepared: Prepared, output: Path, refreshed: bytes) -> None:
             _copy_file(old_journal / seed / name, path / name)
     _require(replay.replay(journal, audit_only=True) == prepared.audit,
              "Copied historical evidence does not reproduce the original pause")
-    (journal / _COLLECTION_FILES[1]).rename(output / "prior_collection_summary.json")
-    (output / _TERMINAL).rename(output / "prior_confirmatory_summary.json")
+    if second:
+        archive = output / PREVIOUS_ARCHIVE
+        archive.mkdir(mode=0o700)
+        for member in _RECOVERY_FILES:
+            (output / member).rename(archive / member)
+        collection._sync_dir(archive)
+    (journal / _COLLECTION_FILES[1]).rename(output / _PRIOR_COLLECTION)
+    (output / _TERMINAL).rename(output / _PRIOR_CONFIRMATORY)
     collection._sync_dir(journal)
     collection._sync_dir(output)
     collection._persist(output / REFRESHED_PRICING, refreshed)
-    collection._atomic(output / MARKER, {
-        "schema": SCHEMA,
+    marker = {
+        "schema": SECOND_SCHEMA if second else SCHEMA,
         "collection_manifest_sha256": prepared.audit["collection_manifest_sha256"],
         "pause_receipt_sha256": prepared.audit["terminal_receipt_sha256"],
         "prior_audit_sha256": audit_sha256(prepared.audit),
         "prior_audit": prepared.audit,
         "continuation_preflight": prepared.preflight,
         "refreshed_pricing_sha256": hashlib.sha256(refreshed).hexdigest(),
-    })
+    }
+    if second:
+        marker["previous_marker_sha256"] = prepared.earlier_marker
+    collection._atomic(output / MARKER, marker)
 
 
 def run(task, output: Path, *, prepared: Prepared, api_key: str) -> dict:
@@ -245,6 +283,7 @@ def run(task, output: Path, *, prepared: Prepared, api_key: str) -> dict:
                 planned=manifest["planned"], reserves=manifest["reserves"], steps=manifest["steps"],
                 target=manifest["target"], manifest=manifest["manifest"], resume=True,
                 reconciled_pause_receipt_sha256=prepared.audit["terminal_receipt_sha256"],
+                earlier_reconciled_pause_receipt_sha256=prepared.earlier_pause,
             )
             report = {
                 "status": result["status"], "complete_sets": len(result["complete_seeds"]),

@@ -41,6 +41,15 @@ def _units(value: object, places: int, field: str) -> int:
 
 
 @dataclass(frozen=True)
+class ReconciledPause:
+    """A named cut and the archived pricing evidence for advancing past it."""
+
+    receipt_sha256: str
+    pricing_archive: Path
+    pricing_sha256: str
+
+
+@dataclass(frozen=True)
 class _Terms:
     cap: int
     hit: int
@@ -261,6 +270,7 @@ def audit_live(
     output: Path, manifest: dict, receipts: list[dict], *,
     reconciled_pause_receipt_sha256: str | None = None,
     refreshed_pricing_sha256: str | None = None,
+    reconciled_pauses: tuple[ReconciledPause, ...] = (),
 ) -> dict:
     """Audit the budget after replay verifies the receipt chain and request hashes.
 
@@ -269,16 +279,35 @@ def audit_live(
     workers. The admission check is only a necessary lower bound. Report modeled
     charges, not the provider invoice; zero outstanding describes the sealed
     evidence, not a separately observed runtime snapshot.
+
+    Pass reconciled pauses in schedule order with their archived pricing. The
+    older single-pause arguments remain supported for existing callers.
     """
     digest, terms = _read_terms(output, manifest)
     _require(reconciled_pause_receipt_sha256 is None
              or replay._sha256(reconciled_pause_receipt_sha256),
              "expected an exact reconciled pause receipt SHA-256")
+    _require(not reconciled_pauses or (reconciled_pause_receipt_sha256 is None
+                                     and refreshed_pricing_sha256 is None),
+             "cannot mix single and ordered reconciled pause arguments")
     if refreshed_pricing_sha256 is not None:
         _require(reconciled_pause_receipt_sha256 is not None
                  and replay._sha256(refreshed_pricing_sha256),
                  "refreshed pricing requires a named reconciled pause")
-        fresh = _read_pricing(output.parent / "continuation_pricing.html", refreshed_pricing_sha256)
+        reconciled_pauses = (ReconciledPause(
+            reconciled_pause_receipt_sha256,
+            output.parent / "continuation_pricing.html",
+            refreshed_pricing_sha256,
+        ),)
+    cuts = tuple(pause.receipt_sha256 for pause in reconciled_pauses)
+    if reconciled_pause_receipt_sha256 is not None and not cuts:
+        cuts = (reconciled_pause_receipt_sha256,)
+    _require(len(cuts) <= 2 and all(replay._sha256(cut) for cut in cuts)
+             and len(set(cuts)) == len(cuts), "expected at most two distinct reconciled pause SHA-256s")
+    for pause in reconciled_pauses:
+        _require(replay._sha256(pause.pricing_sha256),
+                 "refreshed pricing requires an exact SHA-256 digest")
+        fresh = _read_pricing(pause.pricing_archive, pause.pricing_sha256)
         _require(fresh.max_input_tokens == terms.max_input
                  and _rates(fresh) == (terms.hit, terms.miss, terms.output),
                  "refreshed pricing terms differ from the original collection")
@@ -291,15 +320,16 @@ def audit_live(
     changed: set[str] = set()
     budget_pause = None
     attempts = charged = violations = 0
-    crossed_pause = False
+    crossed_pauses = 0
 
     for index, receipt in enumerate(receipts):
         seed, block_status = receipt["seed"], receipt["status"]
-        reconciled = (reconciled_pause_receipt_sha256 is not None
-                      and receipt.get("receipt_sha256") == reconciled_pause_receipt_sha256)
+        receipt_sha = receipt.get("receipt_sha256")
+        reconciled = receipt_sha in cuts
         if reconciled:
-            _require(not crossed_pause and block_status == "paused" and index < len(receipts) - 1,
-                     "named live pause must occur once, before subsequent sealed evidence")
+            _require(crossed_pauses < len(cuts) and receipt_sha == cuts[crossed_pauses]
+                     and block_status == "paused" and index < len(receipts) - 1,
+                     "named live pauses must occur once in schedule order, before subsequent sealed evidence")
         settled: dict[int, int] = {}
         markers: set[str] = set()
         issues: set[str] = set()
@@ -380,10 +410,9 @@ def audit_live(
                 "usage_bound_violation_attempts": violations,
                 "distinct_fingerprints": len(fingerprints),
             })
-            crossed_pause = True
+            crossed_pauses += 1
 
-    _require(reconciled_pause_receipt_sha256 is None or crossed_pause,
-             "named live pause receipt was not found")
+    _require(crossed_pauses == len(cuts), "named live pause receipt was not found")
     # A pause can prevent establishing a baseline; already-admitted replies can
     # then all say first_observed. Otherwise exactly one baseline was witnessed.
     if unchanged or changed or any(not paused for _, paused in first):
