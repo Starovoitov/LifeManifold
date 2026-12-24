@@ -49,6 +49,8 @@ class Budget:
     All values in receipts and snapshots are JSON primitives. Prices are
     configured ceilings, not a claim about what the provider actually bills.
     This guard has no automatic refund, expiry, or cross-process persistence.
+    A caller may restore totals from an audited prefix whose admissions all
+    settled within their reservations and whose original budget terms apply.
     """
 
     def __init__(
@@ -58,6 +60,9 @@ class Budget:
         cache_miss_usd_per_million: str,
         output_usd_per_million: str,
         max_input_tokens: int,
+        *,
+        initial_charged_picodollars: int = 0,
+        initial_admissions: int = 0,
     ) -> None:
         self._cap = _decimal_units(cap_usd, 12, "cap_usd")
         # One millionth of a USD/million price is one picodollar per token.
@@ -75,9 +80,18 @@ class Budget:
         self._max_input = max_input_tokens
         self._max_input_rate = max(self._hit_rate, self._miss_rate)
         self._per_attempt = max_input_tokens * self._max_input_rate + MAX_TOKENS * self._output_rate
+        if type(initial_admissions) is not int or initial_admissions < 0:
+            raise ValueError("initial_admissions must be a nonnegative integer")
+        if type(initial_charged_picodollars) is not int or not 0 <= initial_charged_picodollars <= self._cap:
+            raise ValueError("initial_charged_picodollars must be an integer within the spend cap")
+        if (
+            (initial_admissions and self._per_attempt > self._cap)
+            or initial_charged_picodollars > initial_admissions * self._per_attempt
+        ):
+            raise ValueError("Initial charges and admissions are inconsistent with the budget terms")
         self._lock = Lock()
-        self._charged = 0
-        self._next_id = 1
+        self._charged = initial_charged_picodollars
+        self._next_id = initial_admissions + 1
         self._outstanding: set[_Ticket] = set()
         self._pause_reason: str | None = None
 

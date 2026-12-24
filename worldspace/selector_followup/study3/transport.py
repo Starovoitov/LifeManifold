@@ -70,6 +70,14 @@ def _usage_scalar(value: object) -> object:
     return value if value is None or type(value) in (str, int, float, bool) else False
 
 
+def _valid_fingerprint(value: object, key: str) -> bool:
+    return (
+        isinstance(value, str)
+        and re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", value) is not None
+        and (not key or key not in value)
+    )
+
+
 @dataclass(frozen=True)
 class _Response:
     status: int | None
@@ -137,9 +145,10 @@ class DeepSeekClient:
     By default only the exact release identifier is accepted, ignoring ASCII
     case; arbitrary aliases, prefixes and suffixes are not accepted.
 
-    Pause and fingerprint state is process-local. Do not use a fresh client
-    to retry uncertain paid work. The collector must not resume a live run.
-    Attempts already admitted by the shared guard may finish and settle.
+    Pause state is process-local. A separately audited continuation may
+    provide its prior fingerprint as a baseline for new work. Never use a
+    fresh client to retry uncertain paid work. Attempts already admitted by
+    the shared guard may finish and settle.
     """
 
     def __init__(
@@ -149,6 +158,7 @@ class DeepSeekClient:
         budget: _Budget | None = None,
         verified_mapping_sha256: str | None = None,
         opener: _Opener | None = None,
+        previously_observed_fingerprint: str | None = None,
     ) -> None:
         if budget is None and opener is None:
             raise ValueError("A shared Study 3 budget is required for the default HTTPS opener")
@@ -158,12 +168,16 @@ class DeepSeekClient:
         ):
             raise ValueError("Expected a verified pricing snapshot SHA-256 digest")
         self._key = (os.environ.get("DEEPSEEK_API_KEY", "") if key is None else key).strip()
+        if previously_observed_fingerprint is not None and not _valid_fingerprint(
+            previously_observed_fingerprint, self._key,
+        ):
+            raise ValueError("Invalid previously observed DeepSeek backend fingerprint")
         self._budget = budget
         self._mapping_sha256 = verified_mapping_sha256
         self._injected_opener = opener
         self._workers = local()
         self._lock = Lock()
-        self._fingerprint: str | None = None
+        self._fingerprint = previously_observed_fingerprint
         self._pause_reason: str | None = None
         if not self._key or any(not 33 <= ord(char) <= 126 for char in self._key):
             self._pause_reason = "A usable DEEPSEEK_API_KEY is required."
@@ -221,8 +235,7 @@ class DeepSeekClient:
     def _observe_fingerprint(self, raw: object) -> tuple[str | None, str]:
         if raw is None:
             return None, "missing"
-        if (not isinstance(raw, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", raw)
-                or self._key in raw):
+        if not isinstance(raw, str) or not _valid_fingerprint(raw, self._key):
             self._latch("DeepSeek backend fingerprint is malformed.")
             return None, "unusable"
         if self._fingerprint is None:

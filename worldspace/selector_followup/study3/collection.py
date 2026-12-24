@@ -16,6 +16,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -418,7 +419,7 @@ def _verify_block(path: Path, entry: Record) -> Record:
         raise ValueError("no committed block receipt")
     receipt = _object(receipt_path.read_bytes())
     body = {key: value for key, value in receipt.items() if key != "receipt_sha256"}
-    if (_checksum(body) != receipt or any(receipt.get(k) != v for k, v in entry.items())
+    if (_checksum(body) != receipt or _json({key: receipt[key] for key in entry}) != _json(entry)
             or receipt.get("status") not in _SEALED_STATUSES):
         raise ValueError("invalid block receipt")
     required = {_INITIAL, *(name for arm in ARMS for name in _log_names(_label(arm)))}
@@ -466,16 +467,29 @@ def collect(
     reserves: Iterable[int] = range(306021, 306026),
     steps: int = 200, target: int = 20, resume: bool = False,
     manifest: Mapping[str, object] | None = None,
+    reconciled_pause_receipt_sha256: str | None = None,
 ) -> Record:
     """Collect complete, matched eight-arm blocks into an exclusive directory.
 
     Run planned blocks before reserves. A reserve uses its own launch offset
     in reserve order, independent of the planned block it replaces.
-    A sealed global pause remains paused on resume; unsealed work needs manual
-    reconciliation. An adapter must emit one numbered V4 attempt receipt per
-    attempt, with boolean ``model_response`` and ``schema_valid`` fields, before
-    returning its result.
+    A sealed global pause remains paused on ordinary resume; unsealed work
+    needs manual reconciliation. For a separately audited staged copy, the
+    caller may name its one terminal paused receipt and omit the old summary.
+    That receipt is kept unchanged and counted as an exclusion. The collector
+    checks the journal boundary; the caller must audit the cause of the pause.
+
+    An adapter must emit one numbered V4 attempt receipt per attempt, with
+    boolean ``model_response`` and ``schema_valid`` fields, before returning
+    its result.
     """
+    awaiting_reconciled_pause = reconciled_pause_receipt_sha256 is not None
+    if awaiting_reconciled_pause and (
+        resume is not True
+        or not isinstance(reconciled_pause_receipt_sha256, str)
+        or re.fullmatch(r"[a-f0-9]{64}", reconciled_pause_receipt_sha256) is None
+    ):
+        raise ValueError("A reconciled pause requires resume=True and a receipt SHA-256 digest")
     if task.name not in {"nas", "nas201"}:
         raise ValueError("Study 3 collection requires NAS")
     if type(steps) is not int or steps < 1 or type(target) is not int or not 1 <= target <= len(OFFSETS):
@@ -505,7 +519,10 @@ def collect(
         stored_summary = None
         if resume:
             try:
-                stored = _object((output / _MANIFEST).read_bytes())
+                manifest_path = output / _MANIFEST
+                if awaiting_reconciled_pause and (manifest_path.is_symlink() or not manifest_path.is_file()):
+                    raise ValueError("expected a sealed manifest file")
+                stored = _object(manifest_path.read_bytes())
             except (OSError, ValueError, RecursionError):
                 return manual("missing_or_invalid_manifest")
             if _json(stored) != _json(config):
@@ -515,6 +532,11 @@ def collect(
             except (OSError, ValueError):
                 return manual("invalid_collection_artifacts")
             summary_path = output / _SUMMARY
+            if awaiting_reconciled_pause and any(
+                path.exists() or path.is_symlink()
+                for path in (summary_path, output / (_SUMMARY + ".partial"))
+            ):
+                return manual("reconciled_pause_requires_prefix_without_summary")
             if summary_path.exists() or summary_path.is_symlink():
                 try:
                     if not summary_path.is_file() or summary_path.is_symlink():
@@ -567,6 +589,10 @@ def collect(
                 witnessed.remove(seed)
             elif witnessed:
                 return manual("gap_before_existing_blocks", seed)
+            elif awaiting_reconciled_pause:
+                # This traversal is evidence-only until the verified receipt
+                # names the authorized pause and its inventory ends there.
+                return manual("missing_reconciled_pause", seed)
             elif stored_summary is not None:
                 # The summary is only a witness. Never use it to adopt missing
                 # receipts, or write new claims beyond a witnessed terminal run.
@@ -589,8 +615,14 @@ def collect(
             previous = receipt["receipt_sha256"]
             summary["blocks"].append(receipt)
             if receipt["status"] == "paused":
-                summary["status"] = "paused"
-                break
+                if not awaiting_reconciled_pause:
+                    summary["status"] = "paused"
+                    break
+                if previous != reconciled_pause_receipt_sha256:
+                    return manual("reconciled_pause_receipt_mismatch", seed)
+                if witnessed:
+                    return manual("blocks_after_reconciled_pause", min(witnessed))
+                awaiting_reconciled_pause = False
             if receipt["status"] == "complete":
                 summary["complete_seeds"].append(seed)
             else:
@@ -598,6 +630,8 @@ def collect(
 
         if witnessed:
             return manual("blocks_after_terminal_schedule", min(witnessed))
+        if awaiting_reconciled_pause:
+            return manual("missing_reconciled_pause")
         if len(summary["complete_seeds"]) == target:
             summary["status"] = "complete"
         if stored_summary is not None:

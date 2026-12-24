@@ -20,6 +20,8 @@ _MODEL_CHECKS = ("expected_release", "verified_alias", "missing", "unexpected")
 _FINGERPRINT_CHECKS = ("missing", "unusable", "first_observed", "unchanged", "changed")
 _BOUND = "usage_exceeds_bounds"
 _CONTRADICTION = "contradictory_usage"
+_UNCERTAIN_PAUSE = "DeepSeek HTTP outcome is uncertain; do not retry."
+_AUTH_STATUSES = (401, 402, 403)
 
 
 def _require(condition: bool, message: str) -> None:
@@ -55,6 +57,26 @@ class _Terms:
         return self.max_input * self.max_input_rate + request.MAX_TOKENS * self.output
 
 
+def _read_pricing(archive: Path, expected_digest: object) -> pricing.Pricing:
+    try:
+        _require(archive.is_file() and not archive.is_symlink(),
+                 f"{archive.name}: expected a regular archived pricing file")
+        with archive.open("rb") as stream:
+            data = stream.read(pricing.MAX_PAGE_BYTES + 1)
+    except OSError as exc:
+        raise replay.AuditError(f"{archive.name}: missing or unreadable archive") from exc
+    _require(hashlib.sha256(data).hexdigest() == expected_digest,
+             f"{archive.name}: archived pricing SHA-256 mismatch")
+    try:
+        return pricing.verify_pricing(data)
+    except (ValueError, RecursionError, OverflowError) as exc:
+        raise replay.AuditError(f"{archive.name}: cannot verify archived release and pricing") from exc
+
+
+def _rates(terms: pricing.Pricing) -> tuple[int, ...]:
+    return tuple(_units(getattr(terms, field), 6, field) for field in _RATE_FIELDS)
+
+
 def _read_terms(output: Path, manifest: dict) -> tuple[str, _Terms]:
     provenance = manifest.get("manifest")
     _require(isinstance(provenance, dict) and provenance.get("mode") == "live"
@@ -66,20 +88,8 @@ def _read_terms(output: Path, manifest: dict) -> tuple[str, _Terms]:
     _require(provenance.get("model_alias", request.MODEL) == request.MODEL
              and isinstance(payload, dict) and payload.get("model") == request.MODEL,
              "live manifest names an unexpected request model")
-    archive = output.parent / "official_pricing.html"
-    try:
-        _require(archive.is_file() and not archive.is_symlink(),
-                 "official_pricing.html: expected a regular archived pricing file")
-        with archive.open("rb") as stream:
-            data = stream.read(pricing.MAX_PAGE_BYTES + 1)
-    except OSError as exc:
-        raise replay.AuditError("official_pricing.html: missing or unreadable archive") from exc
-    digest = hashlib.sha256(data).hexdigest()
-    _require(digest == provenance.get("pricing_sha256"), "archived pricing SHA-256 mismatch")
-    try:
-        terms = pricing.verify_pricing(data)
-    except (ValueError, RecursionError, OverflowError) as exc:
-        raise replay.AuditError("official_pricing.html: cannot verify archived release and pricing") from exc
+    digest = provenance.get("pricing_sha256")
+    terms = _read_pricing(output.parent / "official_pricing.html", digest)
 
     config = provenance.get("budget")
     _require(isinstance(config, dict), "missing live budget configuration")
@@ -87,8 +97,7 @@ def _read_terms(output: Path, manifest: dict) -> tuple[str, _Terms]:
     _require(type(max_input) is int and max_input == terms.max_input_tokens,
              "live budget context bound disagrees with archived pricing")
     rates = tuple(_units(config.get(field), 6, field) for field in _RATE_FIELDS)
-    verified = tuple(_units(getattr(terms, field), 6, field) for field in _RATE_FIELDS)
-    _require(rates == verified and min(rates) > 0, "live budget rates disagree with archived pricing")
+    _require(rates == _rates(terms) and min(rates) > 0, "live budget rates disagree with archived pricing")
     return digest, _Terms(_units(config.get("cap_usd"), 12, "cap_usd"), *rates, max_input)
 
 
@@ -184,7 +193,75 @@ def _fingerprint(row: dict) -> tuple[str, str | None]:
     return check, value
 
 
-def audit_live(output: Path, manifest: dict, receipts: list[dict]) -> dict:
+def reconcile_timeout(output: Path, receipt: dict, spend: dict) -> None:
+    """Require a genuine transport timeout in an independently audited paused prefix.
+
+    The caller must first verify the receipt chain, trajectory and ordinary
+    spend audit. Concurrent peers can carry the latched timeout message, but
+    their own evidence must not show a different reason to stop.
+    """
+    initial = receipt.get("initialization")
+    _require(receipt.get("status") == "paused" and receipt.get("reason") == "collection_pause"
+             and isinstance(initial, dict) and initial.get("status") == "matched",
+             "continuation requires a sealed search pause")
+    _require(spend.get("pause_reason") is None and spend.get("cap_exceeded") is False
+             and spend.get("usage_bound_violation_attempts") == 0
+             and spend.get("distinct_fingerprints", 2) <= 1,
+             "timeout pause has a budget or fingerprint discrepancy")
+    genuine_timeout = False
+    for label in receipt["arms"]:
+        path = output / str(receipt["seed"]) / f"{label}.attempts.jsonl"
+        for line, row in replay._read_rows(path):
+            if row["event"] != "attempt":
+                continue
+            http_status = row.get("http_status")
+            exception = row.get("exception_class")
+            pause = row.get("pause_reason")
+            uncertain = row.get("uncertain")
+            model_check = row.get("model_check")
+            message = f"seed {receipt['seed']} {path.name}:{line}: ineligible timeout pause evidence"
+            _require(
+                pause in (None, _UNCERTAIN_PAUSE)
+                and (http_status is None or (
+                    type(http_status) is int and 100 <= http_status <= 599
+                    and http_status not in _AUTH_STATUSES
+                ))
+                and model_check in ("expected_release", "verified_alias", "missing")
+                and not (model_check == "missing" and row["model_response"])
+                and row.get("fingerprint_check") in ("missing", "first_observed", "unchanged")
+                and row.get("reasoning_content_present") is False
+                and row.get("reasoning_tokens") in (None, 0)
+                and row["budget"]["pause_reason"] is None,
+                message,
+            )
+            if uncertain is False:
+                _require(http_status is not None and exception != "TimeoutError", message)
+                continue
+            # URLError and other ambiguous exception classes do not attest a
+            # timeout, even when the latched pause message is identical.
+            _require(
+                uncertain is True and exception == "TimeoutError" and pause == _UNCERTAIN_PAUSE
+                and (http_status is None or 200 <= http_status < 300)
+                and row["model_response"] is False and row.get("schema_valid") is False
+                and row.get("schema_status") == "no_model_response"
+                and model_check == row.get("fingerprint_check") == "missing"
+                and row.get("finish_reason") is None and row.get("invalid_ops_sha256") is None
+                and row.get("usage_available") is False
+                and row.get("reasoning_details_available") is False
+                and all(row.get(field) is None for field in _TOKEN_FIELDS)
+                and row["budget"]["status"] == "reservation_retained"
+                and row["budget"]["charged_picodollars"] == row["budget"]["reserved_picodollars"],
+                message,
+            )
+            genuine_timeout = True
+    _require(genuine_timeout, "named pause has no independently evidenced HTTP timeout")
+
+
+def audit_live(
+    output: Path, manifest: dict, receipts: list[dict], *,
+    reconciled_pause_receipt_sha256: str | None = None,
+    refreshed_pricing_sha256: str | None = None,
+) -> dict:
     """Audit the budget after replay verifies the receipt chain and request hashes.
 
     The archive commits to pricing bytes, not their retrieval time or authenticity.
@@ -194,6 +271,17 @@ def audit_live(output: Path, manifest: dict, receipts: list[dict]) -> dict:
     evidence, not a separately observed runtime snapshot.
     """
     digest, terms = _read_terms(output, manifest)
+    _require(reconciled_pause_receipt_sha256 is None
+             or replay._sha256(reconciled_pause_receipt_sha256),
+             "expected an exact reconciled pause receipt SHA-256")
+    if refreshed_pricing_sha256 is not None:
+        _require(reconciled_pause_receipt_sha256 is not None
+                 and replay._sha256(refreshed_pricing_sha256),
+                 "refreshed pricing requires a named reconciled pause")
+        fresh = _read_pricing(output.parent / "continuation_pricing.html", refreshed_pricing_sha256)
+        _require(fresh.max_input_tokens == terms.max_input
+                 and _rates(fresh) == (terms.hit, terms.miss, terms.output),
+                 "refreshed pricing terms differ from the original collection")
     model_checks: Counter[str] = Counter()
     fingerprint_checks: Counter[str] = Counter()
     modes: Counter[str] = Counter()
@@ -203,9 +291,15 @@ def audit_live(output: Path, manifest: dict, receipts: list[dict]) -> dict:
     changed: set[str] = set()
     budget_pause = None
     attempts = charged = violations = 0
+    crossed_pause = False
 
     for index, receipt in enumerate(receipts):
         seed, block_status = receipt["seed"], receipt["status"]
+        reconciled = (reconciled_pause_receipt_sha256 is not None
+                      and receipt.get("receipt_sha256") == reconciled_pause_receipt_sha256)
+        if reconciled:
+            _require(not crossed_pause and block_status == "paused" and index < len(receipts) - 1,
+                     "named live pause must occur once, before subsequent sealed evidence")
         settled: dict[int, int] = {}
         markers: set[str] = set()
         issues: set[str] = set()
@@ -259,7 +353,7 @@ def audit_live(output: Path, manifest: dict, receipts: list[dict]) -> dict:
                 except replay.AuditError as exc:
                     raise replay.AuditError(f"seed {seed} {path.name}:{line}: {exc}") from exc
 
-        _require(block_status != "paused" or index == len(receipts) - 1,
+        _require(block_status != "paused" or reconciled or index == len(receipts) - 1,
                  "seed evidence after a terminal live pause")
         _require(len(markers) <= 1 and markers <= issues,
                  "latched budget pause has no matching usage evidence or inconsistent markers")
@@ -280,7 +374,16 @@ def audit_live(output: Path, manifest: dict, receipts: list[dict]) -> dict:
         if charged > terms.cap:
             _require(_BOUND in markers and block_status == "paused",
                      "modeled spend exceeded the cap without a marked, excluded usage bound violation")
+        if reconciled:
+            reconcile_timeout(output, receipt, {
+                "pause_reason": budget_pause, "cap_exceeded": charged > terms.cap,
+                "usage_bound_violation_attempts": violations,
+                "distinct_fingerprints": len(fingerprints),
+            })
+            crossed_pause = True
 
+    _require(reconciled_pause_receipt_sha256 is None or crossed_pause,
+             "named live pause receipt was not found")
     # A pause can prevent establishing a baseline; already-admitted replies can
     # then all say first_observed. Otherwise exactly one baseline was witnessed.
     if unchanged or changed or any(not paused for _, paused in first):

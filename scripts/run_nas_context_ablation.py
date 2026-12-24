@@ -237,15 +237,20 @@ def _technical_check(output: Path, cap_usd: str) -> dict:
     )
 
 
-def _prepare_confirmatory(args):
+def _prepare_confirmatory(args, *, recovery=False):
     from worldspace.selector_followup.study3 import (
         budget, confirmatory, live_audit, pricing, readiness, technical, transport,
     )
 
     task, inputs = _load_nas(args.nas_table, args.nas_grid)
+    modules = (budget, confirmatory, live_audit, pricing, readiness, technical, transport)
+    if recovery:
+        from worldspace.selector_followup.study3 import continuation
+
+        modules += (continuation,)
     source = {
         "inputs": inputs,
-        "source_sha256": _source_hashes(budget, confirmatory, live_audit, pricing, readiness, technical, transport),
+        "source_sha256": _source_hashes(*modules),
         "python": platform.python_version(),
         "numpy": np.__version__,
         "pydantic": pydantic.__version__,
@@ -272,6 +277,12 @@ def _confirmatory_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--technical-check", type=Path, required=True, help="Separate sealed technical evidence")
 
 
+def _continuation_args(parser: argparse.ArgumentParser) -> None:
+    _confirmatory_args(parser)
+    parser.add_argument("--prior", type=Path, required=True, help="Original private run with the sealed timeout")
+    parser.add_argument("--prior-audit-sha256", required=True, help="Reviewed digest of its original audit-only report")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="mode", required=True)
@@ -296,6 +307,13 @@ def main(argv: list[str] | None = None) -> int:
     live.add_argument("--output", type=Path, required=True, help="Fresh, private evidence directory; no paid resume")
     live.add_argument("--cap-usd", required=True, help="Authorized maximum modeled USD spend")
     live.add_argument("--allow-confirmatory-api", action="store_true", help="Explicitly authorize DeepSeek study calls")
+    recovery_check = sub.add_parser("continuation-preflight", help="Verify a sealed timeout for continuation offline")
+    _continuation_args(recovery_check)
+    recovery = sub.add_parser("continue", help="Continue once past an audited timeout, under the original cap")
+    _continuation_args(recovery)
+    recovery.add_argument("--output", type=Path, required=True, help="Fresh private output outside the original run")
+    recovery.add_argument("--cap-usd", required=True, help="Confirm the unchanged cumulative cap")
+    recovery.add_argument("--allow-confirmatory-api", action="store_true", help="Authorize new DeepSeek study requests")
     args = parser.parse_args(argv)
     try:
         if args.mode == "fixtures":
@@ -319,6 +337,25 @@ def main(argv: list[str] | None = None) -> int:
                     task, args.output, preflight=verified, cap_usd=args.cap_usd,
                     api_key=os.environ.get("DEEPSEEK_API_KEY", ""),
                 )
+        elif args.mode in {"continuation-preflight", "continue"}:
+            from decimal import Decimal
+
+            from worldspace.selector_followup.study3 import confirmatory, continuation
+
+            if args.mode == "continue" and (
+                not args.allow_confirmatory_api or not confirmatory._valid_cap(args.cap_usd)
+            ):
+                raise ValueError("Live continuation requires explicit consent and the original cumulative cap")
+            task, verified = _prepare_confirmatory(args, recovery=True)
+            prepared = continuation.prepare(args.prior, preflight=verified, expected_audit_sha256=args.prior_audit_sha256)
+            if args.mode == "continuation-preflight":
+                report = prepared.report()
+            else:
+                if Decimal(args.cap_usd) != Decimal(prepared.report()["cap_usd"]):
+                    raise ValueError("Continuation cannot change or reset the original cumulative cap")
+                report = continuation.run(
+                    task, args.output, prepared=prepared, api_key=os.environ.get("DEEPSEEK_API_KEY", ""),
+                )
         else:
             if args.resume and args.attempt_limit is not None:
                 raise ValueError("a synthetic attempt-limited collection cannot be resumed")
@@ -334,7 +371,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, CollectionWriteError) as exc:
         parser.exit(2, f"{exc}\n")
     print(json.dumps(report, sort_keys=True, allow_nan=False))
-    expected = {"stub": "complete", "technical-check": "passed", "collect": "complete"}
+    expected = {"stub": "complete", "technical-check": "passed", "collect": "complete", "continue": "complete"}
     return int(args.mode in expected and report["status"] != expected[args.mode])
 
 

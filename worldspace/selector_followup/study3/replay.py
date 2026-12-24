@@ -847,6 +847,38 @@ def _root_members(output: Path, allowed: set[int]) -> set[int]:
         raise AuditError("unreadable collection evidence directory") from exc
 
 
+def _read_continuation(output: Path, manifest_sha: str, provenance: _Row) -> tuple[_Row, str] | None:
+    path = output.parent / "continuation.json"
+    if not (path.exists() or path.is_symlink()):
+        return None
+    _require(provenance.get("mode") == "live", "continuation requires live confirmatory evidence")
+    from .continuation import SCHEMA, audit_sha256, check_preflight
+
+    marker, marker_sha = _read_object(path)
+    _require(marker.keys() == {
+        "schema", "collection_manifest_sha256", "pause_receipt_sha256", "prior_audit_sha256",
+        "prior_audit", "continuation_preflight", "refreshed_pricing_sha256",
+    } and marker["schema"] == SCHEMA
+        and all(_sha256(marker[field]) for field in (
+            "collection_manifest_sha256", "pause_receipt_sha256", "prior_audit_sha256",
+            "refreshed_pricing_sha256",
+        ))
+        and isinstance(marker["prior_audit"], dict)
+        and isinstance(marker["continuation_preflight"], dict),
+        "invalid continuation marker schema, fields, or digests",
+    )
+    _require(marker["collection_manifest_sha256"] == manifest_sha,
+             "continuation names a different collection manifest")
+    _require(marker["prior_audit_sha256"] == audit_sha256(marker["prior_audit"]),
+             "continuation prior audit SHA-256 mismatch")
+
+    try:
+        check_preflight(provenance["preflight"], marker["continuation_preflight"])
+    except ValueError as exc:
+        raise AuditError("continuation preflight does not match the pinned original inputs") from exc
+    return marker, marker_sha
+
+
 def replay(output: Path, *, audit_only: bool = False) -> dict:
     """Audit the journal; live mode does not produce outcome summaries or contrasts.
 
@@ -892,12 +924,15 @@ def replay(output: Path, *, audit_only: bool = False) -> dict:
             "live evidence has an unexpected model, request configuration or missing preflight",
         )
         _require(
-            _read_object(output.parent / "confirmatory_preflight.json")[0] == {
+            _json_bytes(_read_object(output.parent / "confirmatory_preflight.json")[0]) == _json_bytes({
                 "preflight": provenance["preflight"], "cap_usd": provenance["budget"].get("cap_usd"),
-            },
+            }),
             "confirmatory preflight evidence disagrees with the collection manifest",
         )
+        from .live_audit import audit_live, reconcile_timeout
+
         audit_only = True
+    continuation, marker_sha = _read_continuation(output, manifest_sha, provenance) or (None, None)
     witnessed = _root_members(output, set(planned) | set(reserves))
     planned_queue, reserve_queue = deque(enumerate(planned)), deque(enumerate(reserves))
     excluded: deque[tuple[int, int]] = deque()
@@ -907,6 +942,51 @@ def replay(output: Path, *, audit_only: bool = False) -> dict:
     used_reserves = []
     audit_totals: Counter[str] = Counter()
     known: dict[Genotype, tuple[int, float, tuple[float, float]]] = {}
+    reconciled_seed = None
+
+    def summary_snapshot(status: str) -> _Row:
+        return {
+            "status": status, "complete_seeds": list(complete), "used_reserves": used_reserves,
+            "blocks": receipts, "reconciliation": None,
+        }
+
+    def live_snapshot(status: str, spend: _Row) -> _Row:
+        return {
+            "status": status, "complete_sets": len(complete), "reserves_used": len(used_reserves),
+            "reconciliation": None,
+            "budget": {key: spend[key] for key in (
+                "reserved_picodollars", "charged_picodollars", "cap_picodollars",
+                "remaining_picodollars", "pause_reason",
+            )},
+        }
+
+    def report_snapshot(status: str, *, spend: _Row | None = None) -> _Row:
+        report: _Row = {
+            "audit_status": "passed",
+            "collection_status": status,
+            "mode": mode,
+            "not_confirmatory_data": not_confirmatory is not False or mode != "live",
+            "search_steps": horizon,
+            "attempted_seeds": len(receipts),
+            "complete_seeds": list(complete),
+            "used_reserves": list(used_reserves),
+            "descriptive_only": len(complete) < 20 or horizon != 200,
+            "audited_counts": {key: audit_totals[key] for key in (
+                "arms", "initialization_evaluations", "evaluated_slots", "attempts",
+            )},
+        }
+        if spend is not None:
+            _require(spend["attempts"] == audit_totals["attempts"],
+                     "live spend ledger does not match the replayed attempt count")
+            report["spend_audit"] = spend
+        if audit_only:
+            report.update(
+                audit_only=True, retained_trajectories=len(complete) * len(ARMS),
+                retained_slots=len(complete) * len(ARMS) * horizon,
+                collection_manifest_sha256=manifest_sha, terminal_receipt_sha256=previous,
+            )
+        return report
+
     status = "incomplete"
     while len(complete) < target and (planned_queue or (excluded and reserve_queue)):
         if planned_queue:
@@ -941,69 +1021,72 @@ def replay(output: Path, *, audit_only: bool = False) -> dict:
         audit_totals.update(checked)
         if replaces is not None:
             used_reserves.append(seed)
-        if receipt["status"] == "paused":
+        if continuation is not None and previous == continuation["pause_receipt_sha256"]:
+            _require(reconciled_seed is None and receipt["status"] == "paused",
+                     "named continuation receipt is not a single sealed pause")
+            prior_spend = audit_live(output, manifest, receipts)
+            _require(_json_bytes(report_snapshot("paused", spend=prior_spend))
+                     == _json_bytes(continuation["prior_audit"]),
+                     "continuation prior audit disagrees with independent replay of the paused prefix")
+            for name, expected in (
+                ("prior_collection_summary.json", summary_snapshot("paused")),
+                ("prior_confirmatory_summary.json", live_snapshot("paused", prior_spend)),
+            ):
+                _require(_json_bytes(_read_object(output.parent / name)[0]) == _json_bytes(expected),
+                         f"{name}: archived summary disagrees with the audited paused prefix")
+            reconcile_timeout(output, receipt, prior_spend)
+            _require(bool(witnessed), "continuation is missing subsequent sealed evidence")
+            reconciled_seed = seed
+        elif receipt["status"] == "paused":
             status = "paused"
             break
         if receipt["status"] == "complete":
             complete[seed] = metrics
         else:
             excluded.append((slot, seed))
+    _require(continuation is None or reconciled_seed is not None,
+             "named continuation pause receipt was not found")
     _require(not witnessed, "unexpected seed evidence after the terminal schedule")
     if len(complete) == target:
         status = "complete"
     summary = output / "collection_summary.json"
-    if summary.exists():
-        expected = {
-            "status": status, "complete_seeds": list(complete), "used_reserves": used_reserves,
-            "blocks": receipts, "reconciliation": None,
-        }
-        _require(_json_bytes(_read_object(summary)[0]) == _json_bytes(expected),
+    if summary.exists() or summary.is_symlink():
+        _require(_json_bytes(_read_object(summary)[0]) == _json_bytes(summary_snapshot(status)),
                  "derived collection summary disagrees with the audited journal")
 
-    report = {
-        "audit_status": "passed",
-        "collection_status": status,
-        "mode": mode,
-        "not_confirmatory_data": not_confirmatory is not False or mode != "live",
-        "search_steps": horizon,
-        "attempted_seeds": len(receipts),
-        "complete_seeds": list(complete),
-        "used_reserves": used_reserves,
-        "descriptive_only": len(complete) < 20 or horizon != 200,
-        "audited_counts": {key: audit_totals[key] for key in (
-            "arms", "initialization_evaluations", "evaluated_slots", "attempts",
-        )},
-    }
+    spend = None
     if mode == "live":
-        from .live_audit import audit_live
-
         final, _ = _read_object(output.parent / "confirmatory_summary.json")
-        try:
+        if continuation is None:
             spend = audit_live(output, manifest, receipts)
-        except ValueError as exc:
-            raise AuditError(str(exc)) from exc
-        expected = {
-            "status": status, "complete_sets": len(complete), "reserves_used": len(used_reserves),
-            "reconciliation": None,
+        else:
+            spend = audit_live(
+                output, manifest, receipts,
+                reconciled_pause_receipt_sha256=continuation["pause_receipt_sha256"],
+                refreshed_pricing_sha256=continuation["refreshed_pricing_sha256"],
+            )
+        expected = live_snapshot(status, spend)
+        if continuation is not None:
+            matches = _json_bytes(final) == _json_bytes(expected)
+        else:
+            expected_budget = expected.pop("budget")
+            snapshot = final.get("budget")
+            matches = (
+                all(final.get(key) == value for key, value in expected.items())
+                and isinstance(snapshot, dict)
+                and all(snapshot.get(key) == value for key, value in expected_budget.items())
+            )
+        _require(matches, "confirmatory summary disagrees with the audited schedule or spend ledger")
+    report = report_snapshot(status, spend=spend)
+    if continuation is not None:
+        report["continuation"] = {
+            "marker_sha256": marker_sha,
+            "prior_audit_sha256": continuation["prior_audit_sha256"],
+            "pause_receipt_sha256": continuation["pause_receipt_sha256"],
+            "excluded_seed": reconciled_seed,
         }
-        snapshot = final.get("budget")
-        _require(
-            all(final.get(key) == value for key, value in expected.items())
-            and isinstance(snapshot, dict) and snapshot.get("reserved_picodollars") == 0
-            and spend["attempts"] == audit_totals["attempts"]
-            and snapshot.get("charged_picodollars") == spend["charged_picodollars"]
-            and snapshot.get("cap_picodollars") == spend["cap_picodollars"]
-            and snapshot.get("remaining_picodollars") == spend["remaining_picodollars"]
-            and snapshot.get("pause_reason") == spend["pause_reason"],
-            "confirmatory summary disagrees with the audited schedule or spend ledger",
-        )
-        report["spend_audit"] = spend
     if audit_only:
-        return {
-            **report, "audit_only": True, "retained_trajectories": len(complete) * len(ARMS),
-            "retained_slots": len(complete) * len(ARMS) * horizon,
-            "collection_manifest_sha256": manifest_sha, "terminal_receipt_sha256": previous,
-        }
+        return report
 
     counts = {seed: {arm: row["exact_model_repeat"] for arm, row in metrics.items()}
               for seed, metrics in complete.items()}
