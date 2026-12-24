@@ -29,7 +29,7 @@ _RECOVERY_FILES = (MARKER, REFRESHED_PRICING, _PRIOR_COLLECTION, _PRIOR_CONFIRMA
 _LAUNCHER = "scripts/run_nas_context_ablation.py"
 _BASE = "worldspace/selector_followup/study3/"
 _NEW_SOURCE = _BASE + "continuation.py"
-_CHANGING_SOURCE = {_LAUNCHER, *(_BASE + x for x in (
+_CHANGING_SOURCE = {_LAUNCHER, _NEW_SOURCE, *(_BASE + x for x in (
     "collection.py", "replay.py", "live_audit.py", "transport.py", "budget.py",
 ))}
 _SHA256 = re.compile(r"[0-9a-f]{64}")

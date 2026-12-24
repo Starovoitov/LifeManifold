@@ -75,8 +75,15 @@ class TwoRecoveryTests(unittest.TestCase):
 
     @staticmethod
     def _prepare(run, audit, preflight, *, revision):
+        source = preflight["source"]
+        hashes = {
+            **source["source_sha256"],
+            "worldspace/selector_followup/study3/continuation.py": revision * 64,
+        }
         return continuation.prepare(
-            run, preflight={**preflight, "git_commit": revision * 40},
+            run, preflight={
+                **preflight, "git_commit": revision * 40, "source": {**source, "source_sha256": hashes},
+            },
             expected_audit_sha256=audit_digest(audit),
         )
 
